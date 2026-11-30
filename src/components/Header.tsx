@@ -1,0 +1,338 @@
+/**
+ * @license
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+import React, { useEffect, useState } from 'react';
+import {
+  Sliders,
+  LogOut,
+  LayoutGrid,
+  BarChart3,
+  SquarePen,
+  AlertTriangle,
+  RefreshCw,
+  Layers,
+  PanelLeft,
+  Menu,
+  X
+} from 'lucide-react';
+import { Usuario } from '../types';
+import logoImg from '../../img/logo_aclf_horizontal_cor.png';
+
+type TabId = 'portal' | 'dashboard' | 'list' | 'maintenance';
+
+interface HeaderProps {
+  activeTab: TabId;
+  setActiveTab: (tab: TabId) => void;
+  onNewRac: () => void;
+  currentUser: Usuario;
+  obraName: string;
+  profileName: string;
+  hasMaintenanceAccess: boolean;
+  onLogout: () => void;
+  canCreateRac: boolean;
+  activeSgiView?: 'hub' | 'mudanca' | 'mapeamento' | null;
+  onOpenSgi?: (target: 'mudanca' | 'mapeamento') => void;
+}
+
+/**
+ * Menu principal em barra lateral (inspirado na barra do ChatGPT).
+ * - Desktop: aberta (260px) ou recolhida (só ícones, 60px). Alternar: botão no topo ou Ctrl+Shift+S.
+ * - Mobile: barra superior compacta + gaveta lateral.
+ */
+export default function Header({
+  activeTab,
+  setActiveTab,
+  onNewRac,
+  currentUser,
+  obraName,
+  profileName,
+  hasMaintenanceAccess,
+  onLogout,
+  canCreateRac,
+  activeSgiView,
+  onOpenSgi
+}: HeaderProps) {
+  const [collapsed, setCollapsed] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('sgi_sidebar_collapsed') === '1';
+    } catch {
+      return false;
+    }
+  });
+  const [mobileOpen, setMobileOpen] = useState(false);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('sgi_sidebar_collapsed', collapsed ? '1' : '0');
+    } catch {
+      /* ignore */
+    }
+  }, [collapsed]);
+
+  // Atalho Ctrl+Shift+S para alternar a barra
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === 's') {
+        e.preventDefault();
+        setCollapsed(c => !c);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+
+  const navigate = (tab: TabId) => {
+    setActiveTab(tab);
+    setMobileOpen(false);
+  };
+
+  const initials = currentUser.name
+    .replace(/\(.*?\)/g, '')
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map(p => p[0]?.toUpperCase())
+    .join('');
+
+  // ---------- Peças ----------
+  /** Dica em pílula escura, exibida ao lado do item no modo recolhido */
+  const Tooltip = ({ label, shortcut }: { label: string; shortcut?: string }) => (
+    <span className="pointer-events-none absolute left-full top-1/2 -translate-y-1/2 ml-2.5 flex items-center gap-2 whitespace-nowrap rounded-full bg-slate-950 pl-3.5 pr-1.5 py-1.5 text-[13px] font-semibold text-white opacity-0 shadow-xl transition-opacity duration-150 group-hover:opacity-100 z-50">
+      {label}
+      {shortcut ? (
+        <span className="rounded-full bg-white/15 px-2 py-0.5 text-[11px] font-semibold">{shortcut}</span>
+      ) : (
+        <span className="pr-2" />
+      )}
+    </span>
+  );
+
+  const Item = ({
+    label,
+    icon: Icon,
+    active,
+    onClick,
+    isCollapsed,
+    id,
+    highlight
+  }: {
+    label: string;
+    icon: React.ElementType;
+    active?: boolean;
+    onClick: () => void;
+    isCollapsed: boolean;
+    id?: string;
+    highlight?: boolean;
+  }) => (
+    <button
+      id={id}
+      type="button"
+      onClick={onClick}
+      className={`group relative flex items-center rounded-lg text-sm transition-colors cursor-pointer ${
+        isCollapsed ? 'w-10 h-10 justify-center mx-auto' : 'w-full h-9 gap-2.5 px-2.5'
+      } ${
+        highlight
+          ? 'text-[#1b4324] font-semibold hover:bg-[#1b4324]/[0.08]'
+          : active
+          ? 'bg-[#1b4324]/[0.08] text-[#1b4324] font-semibold'
+          : 'text-slate-800 hover:bg-slate-200/60'
+      }`}
+    >
+      {highlight ? (
+        <span className="w-[22px] h-[22px] -ml-0.5 rounded-md bg-[#1b4324] text-white flex items-center justify-center shrink-0">
+          <Icon className="h-3.5 w-3.5" strokeWidth={2.25} />
+        </span>
+      ) : (
+        <Icon className="h-[18px] w-[18px] shrink-0" strokeWidth={active ? 2.1 : 1.75} />
+      )}
+      {!isCollapsed && <span className="truncate">{label}</span>}
+      {isCollapsed && <Tooltip label={label} />}
+    </button>
+  );
+
+  const SectionTitle = ({ children }: { children: string }) => (
+    <span className="block px-2.5 pt-6 pb-1.5 text-sm font-semibold text-slate-400">{children}</span>
+  );
+
+  const renderSidebar = (isCollapsed: boolean, isMobile: boolean) => (
+    <div className="flex flex-col h-full">
+      {/* Topo: título + alternar barra */}
+      <div className={`flex items-center shrink-0 h-14 ${isCollapsed ? 'justify-center px-2' : 'justify-between pl-4 pr-2'}`}>
+        {!isCollapsed && (
+          <button
+            type="button"
+            onClick={() => navigate('portal')}
+            className="flex items-center cursor-pointer"
+            title="Ir para o Início"
+          >
+            <img src={logoImg} alt="Grupo ACLF Empreendimentos" className="h-7 w-auto object-contain" />
+          </button>
+        )}
+        {!isMobile && (
+          <button
+            type="button"
+            onClick={() => setCollapsed(c => !c)}
+            className="group relative w-10 h-10 rounded-lg flex items-center justify-center text-slate-500 hover:bg-slate-200/60 hover:text-slate-800 transition-colors cursor-pointer"
+            aria-label="Alternar barra lateral"
+          >
+            <PanelLeft className="h-5 w-5" strokeWidth={1.75} />
+            <Tooltip label="Alternar barra lateral" shortcut="Ctrl+Shift+S" />
+          </button>
+        )}
+      </div>
+
+      {/* Navegação */}
+      <nav className={`flex-grow px-2 pb-3 ${isCollapsed ? 'overflow-visible space-y-1' : 'overflow-y-auto space-y-0.5'}`}>
+        <Item
+          id="nav-portal"
+          label="Início Portal"
+          icon={LayoutGrid}
+          active={activeTab === 'portal' && (!activeSgiView || activeSgiView === 'hub')}
+          onClick={() => navigate('portal')}
+          isCollapsed={isCollapsed}
+        />
+        <Item id="nav-dashboard" label="Dashboard SGI" icon={BarChart3} active={activeTab === 'dashboard'} onClick={() => navigate('dashboard')} isCollapsed={isCollapsed} />
+        <Item id="nav-list" label="Registros (RAC)" icon={AlertTriangle} active={activeTab === 'list'} onClick={() => navigate('list')} isCollapsed={isCollapsed} />
+        <Item
+          id="nav-mudanca"
+          label="Gestão de Mudanças"
+          icon={RefreshCw}
+          active={activeSgiView === 'mudanca'}
+          onClick={() => {
+            onOpenSgi?.('mudanca');
+            setMobileOpen(false);
+          }}
+          isCollapsed={isCollapsed}
+        />
+        <Item
+          id="nav-mapeamento"
+          label="Mapeamento de Processo"
+          icon={Layers}
+          active={activeSgiView === 'mapeamento'}
+          onClick={() => {
+            onOpenSgi?.('mapeamento');
+            setMobileOpen(false);
+          }}
+          isCollapsed={isCollapsed}
+        />
+        {hasMaintenanceAccess && (
+          <Item
+            id="nav-maintenance"
+            label="Manutenção"
+            icon={Sliders}
+            active={activeTab === 'maintenance'}
+            onClick={() => navigate('maintenance')}
+            isCollapsed={isCollapsed}
+          />
+        )}
+
+        {canCreateRac && (
+          <Item
+            label="Nova RAC"
+            highlight
+            icon={SquarePen}
+            onClick={() => {
+              onNewRac();
+              setMobileOpen(false);
+            }}
+            isCollapsed={isCollapsed}
+          />
+        )}
+
+        {!isCollapsed && (
+          <>
+            <SectionTitle>Escopo de acesso</SectionTitle>
+            <div className="px-2.5 py-1.5 text-sm text-slate-800 truncate" title={obraName}>
+              {obraName}
+            </div>
+          </>
+        )}
+      </nav>
+
+      {/* Rodapé: usuário + sair */}
+      <div className={`shrink-0 border-t border-slate-200/80 p-2 ${isCollapsed ? 'flex flex-col items-center gap-1' : ''}`}>
+        {isCollapsed && <Item id="header-logout-btn" label="Sair" icon={LogOut} onClick={onLogout} isCollapsed />}
+        <div
+          className={`group relative flex items-center rounded-lg hover:bg-slate-200/60 transition-colors ${
+            isCollapsed ? 'w-10 h-10 justify-center' : 'gap-2.5 px-2 py-2'
+          }`}
+        >
+          <span className="w-8 h-8 rounded-full bg-[#1b4324] text-white text-[11px] font-black flex items-center justify-center shrink-0">
+            {initials}
+          </span>
+          {!isCollapsed && (
+            <span className="min-w-0 flex-1">
+              <span className="block text-sm font-semibold text-slate-900 truncate leading-tight">{currentUser.name}</span>
+              <span className="block text-xs text-slate-500 truncate">{profileName}</span>
+            </span>
+          )}
+          {!isCollapsed && (
+            <button
+              id="header-logout-btn"
+              type="button"
+              onClick={onLogout}
+              className="p-1.5 rounded-md text-slate-400 hover:text-rose-600 hover:bg-rose-50 cursor-pointer"
+              title="Sair"
+              aria-label="Sair"
+            >
+              <LogOut className="w-4 h-4" />
+            </button>
+          )}
+          {isCollapsed && <Tooltip label={`${currentUser.name} • ${profileName}`} />}
+        </div>
+      </div>
+    </div>
+  );
+
+  return (
+    <>
+      {/* ---------- MOBILE: barra superior ---------- */}
+      <div className="md:hidden sticky top-0 z-40 bg-white border-b border-slate-200 h-14 px-4 flex items-center justify-between print:hidden">
+        <button
+          onClick={() => setMobileOpen(true)}
+          className="p-2 rounded-lg text-slate-600 hover:bg-slate-100 cursor-pointer"
+          aria-label="Abrir menu"
+        >
+          <Menu className="h-5 w-5" />
+        </button>
+        <img src={logoImg} alt="Grupo ACLF" className="h-7 w-auto object-contain" />
+        <div className="w-9" />
+      </div>
+
+      {/* ---------- MOBILE: gaveta ---------- */}
+      <div
+        className={`md:hidden fixed inset-0 z-50 print:hidden transition-opacity duration-300 ${
+          mobileOpen ? 'opacity-100' : 'opacity-0 pointer-events-none'
+        }`}
+      >
+        <div className="absolute inset-0 bg-slate-900/40" onClick={() => setMobileOpen(false)} />
+        <aside
+          className={`absolute left-0 top-0 h-full w-[260px] bg-[#f9f9f9] shadow-2xl transition-transform duration-300 ${
+            mobileOpen ? 'translate-x-0' : '-translate-x-full'
+          }`}
+        >
+          <button
+            onClick={() => setMobileOpen(false)}
+            className="absolute top-2 right-2 p-2 rounded-lg text-slate-500 hover:bg-slate-200/60 cursor-pointer z-10"
+            aria-label="Fechar menu"
+          >
+            <X className="h-5 w-5" />
+          </button>
+          {renderSidebar(false, true)}
+        </aside>
+      </div>
+
+      {/* ---------- DESKTOP: barra lateral fixa ---------- */}
+      <aside
+        id="sgi-header"
+        className={`hidden md:block sticky top-0 h-screen shrink-0 bg-[#f9f9f9] border-r border-slate-200/80 z-40 print:hidden transition-[width] duration-200 ${
+          collapsed ? 'w-[60px]' : 'w-[260px]'
+        }`}
+      >
+        {renderSidebar(collapsed, false)}
+      </aside>
+    </>
+  );
+}
