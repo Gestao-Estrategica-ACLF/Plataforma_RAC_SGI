@@ -956,10 +956,17 @@ export default function MocForm({ initialData, isSgiAdmin, isEditing, currentUse
                   {isEditing ? <Save className="w-4 h-4" /> : <Send className="w-4 h-4" />} {isEditing ? 'Salvar' : 'Enviar agora'}
                 </button>
               )}
+              {/* As keys distintas impedem o React de reaproveitar o botão "Próximo" como
+                  botão de envio: sem elas, ao avançar para a última etapa o mesmo elemento
+                  virava type="submit" durante o clique e o formulário era enviado. */}
               {!isLast ? (
                 <button
+                  key="moc-next"
                   type="button"
-                  onClick={() => goTo(stepIdx + 1)}
+                  onClick={(e) => {
+                    e.preventDefault();
+                    goTo(stepIdx + 1);
+                  }}
                   className="inline-flex items-center gap-1 px-4 py-2 rounded-lg bg-[#1b4324] hover:bg-[#15341c] text-white text-xs font-bold cursor-pointer"
                 >
                   Próximo <ChevronRight className="w-4 h-4" />
@@ -967,6 +974,7 @@ export default function MocForm({ initialData, isSgiAdmin, isEditing, currentUse
               ) : (
                 !requesterLocked && (
                   <button
+                    key="moc-submit"
                     type="submit"
                     className="inline-flex items-center gap-1.5 px-5 py-2 rounded-lg bg-[#1b4324] hover:bg-[#15341c] text-white text-xs font-black uppercase tracking-wider cursor-pointer shadow-sm"
                   >
