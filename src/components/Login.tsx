@@ -1,6 +1,7 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { Usuario, Obra, Perfil } from '../types';
-import logoImg from '../../img/logomarcaSGI.png';
+import logoImg from '../../img/logo_aclf_vertical_cor.png';
+import logoContorno from '../../img/logo_aclf_simbolo_contorno.png';
 import { 
   Lock, 
   Eye, 
@@ -21,8 +22,59 @@ import {
   KeyRound,
   Fingerprint,
   Send,
-  LockKeyhole
+  LockKeyhole,
+  AlertTriangle,
+  RefreshCw,
+  GitBranch,
+  BarChart3,
+  Mail
 } from 'lucide-react';
+
+// Slides do carrossel com as funcionalidades da ferramenta
+const FEATURE_SLIDES = [
+  {
+    icon: ShieldCheck,
+    tag: 'Gestor RAC - SGI',
+    title: 'Sempre Conectado',
+    text: 'Acompanhe o status dos Registros de Análises de Causa (RAC), as ações e o desempenho das equipes da ACLF Empreendimentos. Garanta conformidade total com a Gestão da Qualidade.',
+    bullets: ['Acesso por obra e perfil', 'Dados centralizados no SGI', 'Rastreabilidade completa']
+  },
+  {
+    icon: AlertTriangle,
+    tag: 'Não Conformidades',
+    title: 'Relatório de Ação Corretiva',
+    text: 'Abra RACs com origem, classificação e descrição do problema. Registre a análise de causa, o plano de ação com responsáveis e prazos, e a verificação de eficácia.',
+    bullets: ['Análise de causa raiz', 'Plano de ação com prazos', 'Verificação de eficácia']
+  },
+  {
+    icon: RefreshCw,
+    tag: 'MOC',
+    title: 'Gestão de Mudanças',
+    text: 'Solicite alterações físicas, operacionais ou regulatórias pelo formulário. A equipe SGI acompanha cada mudança em um kanban, da abertura até a verificação de eficácia.',
+    bullets: ['Abertas → Aguardando Aprovação', 'Em Execução → Concluídas', 'Aguardando Eficácia']
+  },
+  {
+    icon: GitBranch,
+    tag: 'Processos',
+    title: 'Mapeamento de Processo',
+    text: 'Modele o fluxo dos processos e gerencie riscos, oportunidades, indicadores de desempenho (KPIs) e ações de melhoria de cada área.',
+    bullets: ['Fluxo de processo', 'Riscos e oportunidades', 'KPIs e ações de melhoria']
+  },
+  {
+    icon: BarChart3,
+    tag: 'Indicadores',
+    title: 'Dashboards e Relatórios',
+    text: 'Visualize indicadores por estágio, criticidade e período (mês e ano). Gere o relatório consolidado do SGI em PDF por obra ou geral.',
+    bullets: ['Filtro por mês e ano', 'Resolutividade e criticidade', 'Relatório consolidado em PDF']
+  },
+  {
+    icon: Mail,
+    tag: 'Comunicação',
+    title: 'Notificações e Acessos',
+    text: 'Envie notificações automáticas por e-mail aos responsáveis e administre obras, usuários e perfis de permissão na área de Manutenção.',
+    bullets: ['Alertas por e-mail', 'Perfis Administrador e Comum', 'Gestão de obras e usuários']
+  }
+];
 
 interface LoginProps {
   usuarios: Usuario[];
@@ -37,6 +89,18 @@ export default function Login({ usuarios, obras, perfis, onLoginSuccess }: Login
   const [showPassword, setShowPassword] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [rememberMe, setRememberMe] = useState(true);
+
+  // Carrossel de funcionalidades
+  const [slideIndex, setSlideIndex] = useState(0);
+  const goToSlide = (idx: number) => setSlideIndex((idx + FEATURE_SLIDES.length) % FEATURE_SLIDES.length);
+
+  // Troca automática a cada 5s (reinicia a contagem quando o usuário navega manualmente)
+  useEffect(() => {
+    const timer = setInterval(() => {
+      setSlideIndex(prev => (prev + 1) % FEATURE_SLIDES.length);
+    }, 6000);
+    return () => clearInterval(timer);
+  }, [slideIndex]);
 
   const handleLoginSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -88,7 +152,7 @@ export default function Login({ usuarios, obras, perfis, onLoginSuccess }: Login
           <div className="flex flex-col items-center text-center">
             {/* Logo Marca Identical to the PDF Attachment */}
             <div className="flex items-center justify-center select-none font-sans w-full max-w-xs mx-auto p-4 bg-slate-50/50 rounded-2xl border border-slate-100/80 mb-2 transition-all duration-200 shadow-xs">
-              <img src={logoImg} alt="Grupo ACLF" className="h-[75px] md:h-[85px] lg:h-[95px] w-auto object-contain shrink-0 max-w-full" />
+              <img src={logoImg} alt="Grupo ACLF" className="h-[85px] md:h-[95px] lg:h-[105px] w-auto object-contain shrink-0 max-w-full" />
             </div>
             {/* Caption Text */}
             <p className="text-[11px] font-black tracking-[0.2em] text-[#406c3a] uppercase font-mono mt-4">
@@ -107,10 +171,10 @@ export default function Login({ usuarios, obras, perfis, onLoginSuccess }: Login
             )}
 
             <form className="space-y-6" onSubmit={handleLoginSubmit}>
-              {/* Field 1: CPF / E-mail Corporativo */}
+              {/* Field 1: E-mail Corporativo */}
               <div className="space-y-2.5">
                 <label className="text-sm font-bold text-slate-700 block uppercase tracking-wider">
-                  CPF ou E-mail corporativo
+                  E-mail corporativo
                 </label>
                 <div className="relative rounded-xl shadow-xs">
                   <div className="absolute inset-y-0 left-0 pl-4 flex items-center pointer-events-none text-slate-400">
@@ -269,6 +333,14 @@ export default function Login({ usuarios, obras, perfis, onLoginSuccess }: Login
         }}
       >
         
+        {/* Marca d'água: símbolo ACLF em contorno */}
+        <img
+          src={logoContorno}
+          alt=""
+          aria-hidden="true"
+          className="pointer-events-none select-none absolute right-6 bottom-24 h-[70%] max-h-[620px] w-auto object-contain opacity-25"
+        />
+
         {/* Upper Brand Badge and System state */}
         <div className="relative z-10 flex justify-end">
           {/* SGI Online / Connected Green Light indicator */}
@@ -281,20 +353,62 @@ export default function Login({ usuarios, obras, perfis, onLoginSuccess }: Login
           </div>
         </div>
 
-        {/* Center core descriptive visual block */}
-        <div className="relative z-10 max-w-2xl my-auto space-y-6">
-          <h1 className="text-[#1b4324] text-4xl md:text-5xl lg:text-5.5xl font-black tracking-tight leading-none uppercase">
-            Sempre Conectado
-          </h1>
-          <p className="text-slate-700 text-sm md:text-base max-w-xl leading-relaxed font-semibold">
-            Acompanhe o status dos Registros de Análises de Causa (RAC), as ações e o desempenho das equipe da ACLF Empreendimentos. Garanta conformidade total para com a Gestão da Qualidade
-          </p>
+        {/* Center core: carrossel de funcionalidades */}
+        <div
+          className="relative z-10 max-w-2xl my-auto space-y-6"
+          id="login-feature-carousel"
+        >
+          {/* Slides empilhados (grid) para manter altura estável durante a transição */}
+          <div className="grid">
+            {FEATURE_SLIDES.map((slide, idx) => {
+              const Icon = slide.icon;
+              const active = idx === slideIndex;
+              return (
+                <div
+                  key={slide.title}
+                  aria-hidden={!active}
+                  className={`col-start-1 row-start-1 space-y-5 transition-[opacity,transform] duration-[1200ms] ease-in-out ${
+                    active ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-2 pointer-events-none'
+                  }`}
+                >
+                  <div className="inline-flex items-center space-x-2 bg-white/70 border border-emerald-200 px-3 py-1.5 rounded-full text-[10px] font-black text-[#1b4324] uppercase tracking-widest shadow-xs">
+                    <Icon className="w-3.5 h-3.5" />
+                    <span>{slide.tag}</span>
+                  </div>
+                  <h1 className="text-[#1b4324] text-4xl md:text-5xl font-black tracking-tight leading-none uppercase">
+                    {slide.title}
+                  </h1>
+                  <p className="text-slate-700 text-sm md:text-base max-w-xl leading-relaxed font-semibold">
+                    {slide.text}
+                  </p>
+                  <ul className="flex flex-wrap gap-2">
+                    {slide.bullets.map(b => (
+                      <li key={b} className="flex items-center space-x-1.5 bg-white/60 border border-emerald-100 px-3 py-1.5 rounded-lg text-xs font-bold text-slate-700">
+                        <CheckCircle className="w-3.5 h-3.5 text-[#1b4324] shrink-0" />
+                        <span>{b}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              );
+            })}
+          </div>
 
-          {/* Progress Slider pagination indicators from the template */}
-          <div className="flex items-center space-x-2.5 pt-1">
-            <div className="w-8 h-2 rounded-full bg-[#1b4324]" />
-            <div className="w-2.5 h-2.5 rounded-full bg-slate-300" />
-            <div className="w-2.5 h-2.5 rounded-full bg-slate-300" />
+          {/* Indicadores clicáveis */}
+          <div className="flex items-center pt-1">
+            <div className="flex items-center space-x-2.5">
+              {FEATURE_SLIDES.map((slide, idx) => (
+                <button
+                  key={slide.title}
+                  type="button"
+                  onClick={() => goToSlide(idx)}
+                  aria-label={`Ir para ${slide.title}`}
+                  className={`h-2.5 rounded-full transition-all duration-700 ease-in-out cursor-pointer ${
+                    idx === slideIndex ? 'w-8 bg-[#1b4324]' : 'w-2.5 bg-slate-300 hover:bg-slate-400'
+                  }`}
+                />
+              ))}
+            </div>
           </div>
 
           {/* Analyst connected widget styled identically to the inline network cables team */}

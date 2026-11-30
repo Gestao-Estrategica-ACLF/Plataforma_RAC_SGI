@@ -29,6 +29,9 @@ import { getStoredEmailConfig } from './data/emailConfig';
 
 export default function App() {
   const [activeTab, setActiveTab] = useState<'portal' | 'dashboard' | 'list' | 'maintenance'>('portal');
+  // Navegação da barra lateral para telas internas do Portal SGI
+  const [sgiNav, setSgiNav] = useState<{ target: 'hub' | 'mudanca' | 'mapeamento'; nonce: number } | null>(null);
+  const [sgiView, setSgiView] = useState<'hub' | 'mudanca' | 'mapeamento'>('hub');
   const [racList, setRacList] = useState<RAC[]>([]);
   const [selectedRacId, setSelectedRacId] = useState<string | null>(null);
   const [showWelcomeBanner, setShowWelcomeBanner] = useState(true);
@@ -348,13 +351,20 @@ export default function App() {
   }
 
   return (
-    <div className="min-h-screen bg-slate-50 flex flex-col font-sans antialiased text-slate-800" id="sgi-app-root">
-      {/* Upper Navigation and Branding Bar */}
+    <div className="min-h-screen bg-slate-50 flex flex-col md:flex-row font-sans antialiased text-slate-800" id="sgi-app-root">
+      {/* Menu principal em barra lateral */}
       <Header 
         activeTab={selectedRacId ? 'list' : activeTab}
         setActiveTab={(tab) => {
           setSelectedRacId(null);
           setActiveTab(tab);
+          if (tab === 'portal') setSgiNav({ target: 'hub', nonce: Date.now() });
+        }}
+        activeSgiView={!selectedRacId && activeTab === 'portal' ? sgiView : null}
+        onOpenSgi={(target) => {
+          setSelectedRacId(null);
+          setActiveTab('portal');
+          setSgiNav({ target, nonce: Date.now() });
         }}
         onNewRac={handleCreateNewRac}
         currentUser={currentUser}
@@ -365,6 +375,8 @@ export default function App() {
         canCreateRac={userProfile?.canCreateRac ?? false}
       />
 
+      {/* Coluna de conteúdo (à direita da barra lateral) */}
+      <div className="flex-1 min-w-0 flex flex-col">
       {/* Main Layout Area */}
       <main className="flex-grow">
         {/* Quality welcome helper alert widget */}
@@ -416,6 +428,9 @@ export default function App() {
             obras={obrasList}
             racList={racList}
             onSelectTab={(tab) => setActiveTab(tab)}
+            navRequest={sgiNav}
+            onNavConsumed={() => setSgiNav(null)}
+            onViewChange={setSgiView}
           />
         ) : activeTab === 'dashboard' ? (
           /* Main Analytical Dashboard with SVG gauges and micro KPI charts */
@@ -471,6 +486,7 @@ export default function App() {
           </p>
         </div>
       </footer>
+      </div>
       {/* Real-time Email Dispatch Notification Toast */}
       {emailToast && (
         <div className="fixed bottom-6 right-6 z-50 max-w-md bg-white border-2 border-[#1b4324] rounded-xl shadow-2xl p-4 flex items-start space-x-3 animate-slideUp">

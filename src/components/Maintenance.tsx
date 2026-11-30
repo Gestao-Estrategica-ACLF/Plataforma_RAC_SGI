@@ -13,7 +13,8 @@ import {
   Sliders, 
   ShieldCheck,
   AlertTriangle,
-  Mail
+  Mail,
+  ArrowLeft
 } from 'lucide-react';
 import EmailConfigTab from './EmailConfigTab';
 
@@ -56,7 +57,8 @@ export default function Maintenance({
     canEditRac: false,
     canDeleteRac: false,
     canVerifyEfficacy: false,
-    canAccessMaintenance: false
+    canAccessMaintenance: false,
+    isSgiAdmin: false
   });
   const [editingPerfilId, setEditingPerfilId] = useState<string | null>(null);
   const [editingPerfilData, setEditingPerfilData] = useState<Partial<Perfil>>({});
@@ -210,7 +212,8 @@ export default function Maintenance({
       canEditRac: newPerfil.canEditRac,
       canDeleteRac: newPerfil.canDeleteRac,
       canVerifyEfficacy: newPerfil.canVerifyEfficacy,
-      canAccessMaintenance: newPerfil.canAccessMaintenance
+      canAccessMaintenance: newPerfil.canAccessMaintenance,
+      isSgiAdmin: newPerfil.isSgiAdmin
     };
     setPerfis([...perfis, entry]);
     setNewPerfil({
@@ -220,7 +223,8 @@ export default function Maintenance({
       canEditRac: false,
       canDeleteRac: false,
       canVerifyEfficacy: false,
-      canAccessMaintenance: false
+      canAccessMaintenance: false,
+      isSgiAdmin: false
     });
     showFeedback('Perfil cadastrado com sucesso!');
   };
@@ -255,81 +259,77 @@ export default function Maintenance({
   return (
     <div id="maintenance-panel" className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-8 animate-fadeIn">
       {/* Header and Back Button */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between border-b border-slate-200 pb-5 gap-4">
+      <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
         <div>
-          <span className="text-[10px] uppercase tracking-widest font-bold text-slate-400 font-mono">Painel de Configuração SGI</span>
-          <h1 className="text-xl font-black text-slate-900 uppercase tracking-tight flex items-center space-x-2">
-            <Sliders className="h-5 w-5 text-slate-800" />
-            <span>Manutenção do Sistema</span>
-          </h1>
-          <p className="text-xs text-slate-500 mt-1">Configure filiais (obras), contas de colaboradores e regras de acesso granular por perfil.</p>
+          <button
+            onClick={onClose}
+            className="inline-flex items-center gap-1.5 bg-[#1b4324] hover:bg-[#245a30] text-white text-sm font-semibold pl-2.5 pr-3.5 py-1.5 rounded-xl shadow-sm hover:shadow cursor-pointer transition-all group mb-3"
+          >
+            <ArrowLeft className="h-4 w-4 text-white group-hover:-translate-x-0.5 transition-transform" />
+            Voltar
+          </button>
+          <h1 className="text-2xl sm:text-[28px] font-extrabold text-slate-900 tracking-tight">Manutenção</h1>
+          <p className="text-sm text-slate-500 mt-1">Obras, colaboradores, perfis de acesso e configuração de e-mail.</p>
         </div>
-        <button
-          onClick={onClose}
-          className="cursor-pointer bg-[#1b4324] hover:bg-[#15341c] text-white px-4 py-2 rounded-lg text-xs font-bold uppercase tracking-wider flex items-center space-x-1 w-fit self-end"
-        >
-          <X className="h-4 w-4" />
-          <span>Voltar para o SGI</span>
-        </button>
       </div>
 
       {feedback && (
-        <div className={`p-4 rounded border text-xs font-medium flex items-center space-x-2 animate-bounce ${
-          feedback.type === 'error' ? 'bg-rose-50 border-rose-200 text-rose-800' : 'bg-[#1b4324] text-white border-emerald-950'
+        <div className={`px-4 py-3 rounded-xl text-sm font-medium flex items-center gap-2 animate-fadeIn ${
+          feedback.type === 'error' ? 'bg-rose-50 ring-1 ring-rose-200 text-rose-800' : 'bg-emerald-50 ring-1 ring-emerald-200 text-emerald-800'
         }`}>
-          {feedback.type === 'error' ? <AlertTriangle className="h-4 w-4 text-rose-600 shrink-0" /> : <ShieldCheck className="h-4 w-4 text-slate-100 shrink-0" />}
+          {feedback.type === 'error' ? <AlertTriangle className="h-4 w-4 text-rose-600 shrink-0" /> : <ShieldCheck className="h-4 w-4 text-emerald-600 shrink-0" />}
           <span>{feedback.text}</span>
         </div>
       )}
 
       {/* Primary Tab Bar */}
-      <div className="flex flex-wrap border-b border-slate-200 bg-white p-1 rounded-lg shadow-sm max-w-2xl gap-1">
+      <div className="flex flex-wrap bg-slate-100 p-1 rounded-xl max-w-2xl gap-1">
         <button
           id="btn-tab-obras"
           onClick={() => setActiveTab('obras')}
-          className={`flex-1 min-w-[130px] py-2 text-center text-xs font-bold uppercase tracking-wider transition-all rounded ${
+          className={`flex-1 min-w-[130px] py-2 px-3 flex items-center justify-center gap-2 text-sm font-semibold transition-all rounded-lg cursor-pointer ${
             activeTab === 'obras' 
               ? 'bg-[#1b4324] text-white shadow-xs' 
               : 'text-slate-600 hover:text-[#1b4324] hover:bg-slate-50'
           }`}
         >
-          <Building className="h-4 w-4 mx-auto mb-1" />
+          <Building className="h-4 w-4 shrink-0" />
           <span>Obras (Filiais)</span>
         </button>
         <button
           id="btn-tab-usuarios"
           onClick={() => setActiveTab('usuarios')}
-          className={`flex-1 min-w-[130px] py-2 text-center text-xs font-bold uppercase tracking-wider transition-all rounded ${
+          className={`flex-1 min-w-[130px] py-2 px-3 flex items-center justify-center gap-2 text-sm font-semibold transition-all rounded-lg cursor-pointer ${
             activeTab === 'usuarios' 
               ? 'bg-[#1b4324] text-white shadow-xs' 
               : 'text-slate-600 hover:text-[#1b4324] hover:bg-slate-50'
           }`}
         >
-          <Users className="h-4 w-4 mx-auto mb-1" />
+          <Users className="h-4 w-4 shrink-0" />
           <span>Usuários</span>
         </button>
         <button
           id="btn-tab-perfis"
           onClick={() => setActiveTab('perfis')}
-          className={`flex-1 min-w-[130px] py-2 text-center text-xs font-bold uppercase tracking-wider transition-all rounded ${
+          className={`flex-1 min-w-[130px] py-2 px-3 flex items-center justify-center gap-2 text-sm font-semibold transition-all rounded-lg cursor-pointer ${
             activeTab === 'perfis' 
               ? 'bg-[#1b4324] text-white shadow-xs' 
               : 'text-slate-600 hover:text-[#1b4324] hover:bg-slate-50'
           }`}
         >
-          <ShieldAlert className="h-4 w-4 mx-auto mb-1" />
+          <ShieldAlert className="h-4 w-4 shrink-0" />
           <span>Perfis & Acessos</span>
         </button>
         <button
           id="btn-tab-email"
           onClick={() => setActiveTab('email')}
-          className={`flex-1 min-w-[150px] py-2 text-center text-xs font-bold uppercase tracking-wider transition-all rounded ${
+          className={`flex-1 min-w-[150px] py-2 px-3 flex items-center justify-center gap-2 text-sm font-semibold transition-all rounded-lg cursor-pointer ${
             activeTab === 'email' 
               ? 'bg-[#1b4324] text-white shadow-xs' 
               : 'text-slate-600 hover:text-[#1b4324] hover:bg-slate-50'
           }`}
         >
-          <Mail className="h-4 w-4 mx-auto mb-1" />
+          <Mail className="h-4 w-4 shrink-0" />
           <span>Configuração de e-mail</span>
         </button>
       </div>
@@ -338,44 +338,44 @@ export default function Maintenance({
       {activeTab === 'obras' && (
         <div id="tab-content-obras" className="grid grid-cols-1 lg:grid-cols-3 gap-8">
           {/* Form Create Obra */}
-          <div className="bg-white border border-slate-200 rounded p-5 space-y-4 h-fit">
-            <h2 className="text-xs font-bold uppercase tracking-widest text-slate-900 border-b border-slate-100 pb-2">Cadastrar Nova Obra (Filial)</h2>
+          <div className="bg-white border border-slate-200/80 rounded-2xl shadow-[0_1px_2px_rgba(15,23,42,0.04)] p-5 space-y-4 h-fit">
+            <h2 className="text-[15px] font-bold text-slate-900 border-b border-slate-100 pb-3">Cadastrar Nova Obra (Filial)</h2>
             <form onSubmit={handleAddObra} className="space-y-3.5">
               <div>
-                <label className="text-[10px] uppercase font-bold text-slate-500 font-mono tracking-wider block mb-1">Nome Fantasia da Obra</label>
+                <label className="text-xs font-semibold text-slate-600 block mb-1.5">Nome Fantasia da Obra</label>
                 <input
                   type="text"
                   value={newObra.name}
                   onChange={(e) => setNewObra({ ...newObra, name: e.target.value })}
                   placeholder="Ex: Belém Boulevard"
-                  className="w-full text-xs border border-slate-200 p-2.5 rounded focus:outline-none focus:ring-1 focus:ring-slate-900 bg-slate-50 font-medium"
+                  className="w-full text-sm border border-slate-200 px-3 py-2.5 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#1b4324]/20 focus:border-[#1b4324]/50 focus:bg-white bg-slate-50 transition-all font-medium"
                 />
               </div>
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="text-[10px] uppercase font-bold text-slate-500 font-mono tracking-wider block mb-1">Código de Cadastro</label>
+                  <label className="text-xs font-semibold text-slate-600 block mb-1.5">Código de Cadastro</label>
                   <input
                     type="text"
                     value={newObra.code}
                     onChange={(e) => setNewObra({ ...newObra, code: e.target.value })}
                     placeholder="Ex: OBR-BB"
-                    className="w-full text-xs border border-slate-200 p-2.5 rounded focus:outline-none focus:ring-1 focus:ring-slate-900 bg-slate-50 font-bold uppercase font-mono"
+                    className="w-full text-sm border border-slate-200 px-3 py-2.5 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#1b4324]/20 focus:border-[#1b4324]/50 focus:bg-white bg-slate-50 transition-all font-bold uppercase font-mono"
                   />
                 </div>
                 <div>
-                  <label className="text-[10px] uppercase font-bold text-slate-500 font-mono tracking-wider block mb-1">Cidade / Regional</label>
+                  <label className="text-xs font-semibold text-slate-600 block mb-1.5">Cidade / Regional</label>
                   <input
                     type="text"
                     value={newObra.location}
                     onChange={(e) => setNewObra({ ...newObra, location: e.target.value })}
                     placeholder="Ex: Belém - PA"
-                    className="w-full text-xs border border-slate-200 p-2.5 rounded focus:outline-none focus:ring-1 focus:ring-[#1b4324] bg-slate-50 font-medium"
+                    className="w-full text-sm border border-slate-200 px-3 py-2.5 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#1b4324]/20 focus:border-[#1b4324]/50 focus:bg-white bg-slate-50 transition-all font-medium"
                   />
                 </div>
               </div>
               <button
                 type="submit"
-                className="cursor-pointer bg-[#1b4324] hover:bg-[#15341c] text-white w-full py-2.5 rounded text-xs font-bold uppercase tracking-wider flex items-center justify-center space-x-1.5 shadow-xs"
+                className="cursor-pointer bg-[#1b4324] hover:bg-[#245a30] text-white w-full py-2.5 rounded-xl text-sm font-semibold flex items-center justify-center gap-1.5 shadow-sm hover:shadow transition-all"
               >
                 <Plus className="h-4 w-4" />
                 <span>Adicionar Obra</span>
@@ -384,9 +384,9 @@ export default function Maintenance({
           </div>
 
           {/* Obras Directory */}
-          <div className="lg:col-span-2 bg-white border border-slate-200 rounded p-6 space-y-4">
-            <h2 className="text-xs font-bold uppercase tracking-widest text-slate-900">Diretório de Obras e Filiais Cadastradas</h2>
-            <div className="border border-slate-200 rounded divide-y divide-slate-200 overflow-hidden">
+          <div className="lg:col-span-2 bg-white border border-slate-200/80 rounded-2xl shadow-[0_1px_2px_rgba(15,23,42,0.04)] p-6 space-y-4">
+            <h2 className="text-[15px] font-bold text-slate-900">Diretório de Obras e Filiais Cadastradas</h2>
+            <div className="border border-slate-200/80 rounded-xl divide-y divide-slate-100 overflow-hidden">
               {obras.map((ob) => {
                 const isEditing = editingObraId === ob.id;
                 return (
@@ -476,22 +476,22 @@ export default function Maintenance({
       {activeTab === 'usuarios' && (
         <div id="tab-content-usuarios" className="grid grid-cols-1 lg:grid-cols-3 gap-8 animate-fadeIn">
           {/* Form Create User */}
-          <div className="bg-white border border-slate-200 rounded p-5 space-y-4 h-fit">
-            <h2 className="text-xs font-bold uppercase tracking-widest text-slate-900 border-b border-slate-100 pb-2">Cadastrar Cadastro de Colaborador</h2>
+          <div className="bg-white border border-slate-200/80 rounded-2xl shadow-[0_1px_2px_rgba(15,23,42,0.04)] p-5 space-y-4 h-fit">
+            <h2 className="text-[15px] font-bold text-slate-900 border-b border-slate-100 pb-3">Cadastrar Colaborador</h2>
             <form onSubmit={handleAddUsuario} className="space-y-3">
               <div>
-                <label className="text-[10px] uppercase font-bold text-slate-500 font-mono tracking-wider block mb-1">Nome Completo</label>
+                <label className="text-xs font-semibold text-slate-600 block mb-1.5">Nome Completo</label>
                 <input
                   type="text"
                   value={newUsuario.name}
                   onChange={(e) => setNewUsuario({ ...newUsuario, name: e.target.value })}
                   placeholder="Nome do colaborador"
-                  className="w-full text-xs border border-slate-200 p-2.5 rounded focus:outline-none focus:ring-1 focus:ring-slate-900 bg-slate-50 font-medium"
+                  className="w-full text-sm border border-slate-200 px-3 py-2.5 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#1b4324]/20 focus:border-[#1b4324]/50 focus:bg-white bg-slate-50 transition-all font-medium"
                 />
               </div>
               <div className="grid grid-cols-2 gap-2">
                 <div>
-                  <label className="text-[10px] uppercase font-bold text-slate-500 font-mono tracking-wider block mb-1">Login (Acesso)</label>
+                  <label className="text-xs font-semibold text-slate-600 block mb-1.5">Login (Acesso)</label>
                   <input
                     type="text"
                     value={newUsuario.username}
@@ -505,23 +505,23 @@ export default function Maintenance({
                       });
                     }}
                     placeholder="Ex: jessica"
-                    className="w-full text-xs border border-slate-200 p-2.5 rounded focus:outline-none focus:ring-1 focus:ring-slate-900 bg-slate-50 font-bold lowercase"
+                    className="w-full text-sm border border-slate-200 px-3 py-2.5 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#1b4324]/20 focus:border-[#1b4324]/50 focus:bg-white bg-slate-50 transition-all font-bold lowercase"
                   />
                 </div>
                 <div>
-                  <label className="text-[10px] uppercase font-bold text-slate-500 font-mono tracking-wider block mb-1">Senha</label>
+                  <label className="text-xs font-semibold text-slate-600 block mb-1.5">Senha</label>
                   <input
                     type="password"
                     value={newUsuario.password}
                     onChange={(e) => setNewUsuario({ ...newUsuario, password: e.target.value })}
                     placeholder="Sua senha"
-                    className="w-full text-xs border border-slate-200 p-2.5 rounded focus:outline-none focus:ring-1 focus:ring-slate-900 bg-slate-50 font-mono"
+                    className="w-full text-sm border border-slate-200 px-3 py-2.5 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#1b4324]/20 focus:border-[#1b4324]/50 focus:bg-white bg-slate-50 transition-all font-mono"
                   />
                 </div>
               </div>
 
               <div>
-                <label className="text-[10px] uppercase font-bold text-slate-500 font-mono tracking-wider block mb-1">
+                <label className="text-xs font-semibold text-slate-600 block mb-1.5">
                   E-mail Corporativo <span className="text-[#1b4324] font-semibold">(Disparo de RAC)</span>
                 </label>
                 <div className="relative">
@@ -538,7 +538,7 @@ export default function Maintenance({
               </div>
 
               <div>
-                <label className="text-[10px] uppercase font-bold text-slate-500 font-mono tracking-wider block mb-1">Perfil de Permissões</label>
+                <label className="text-xs font-semibold text-slate-600 block mb-1.5">Perfil de Permissões</label>
                 <select
                   value={newUsuario.perfilId}
                   onChange={(e) => setNewUsuario({ ...newUsuario, perfilId: e.target.value })}
@@ -550,7 +550,7 @@ export default function Maintenance({
               </div>
 
               <div>
-                <label className="text-[10px] uppercase font-bold text-slate-500 font-mono tracking-wider block mb-1">Obra / Filial de Lotação</label>
+                <label className="text-xs font-semibold text-slate-600 block mb-1.5">Obra / Filial de Lotação</label>
                 <select
                   value={newUsuario.obraId}
                   onChange={(e) => setNewUsuario({ ...newUsuario, obraId: e.target.value })}
@@ -565,7 +565,7 @@ export default function Maintenance({
 
               <button
                 type="submit"
-                className="cursor-pointer bg-[#1b4324] hover:bg-[#15341c] text-white w-full py-2.5 rounded text-xs font-bold uppercase tracking-wider flex items-center justify-center space-x-1.5 shadow-xs pt-3"
+                className="cursor-pointer bg-[#1b4324] hover:bg-[#245a30] text-white w-full py-2.5 rounded-xl text-sm font-semibold flex items-center justify-center gap-1.5 shadow-sm hover:shadow transition-all pt-3"
               >
                 <Plus className="h-4 w-4" />
                 <span>Cadastrar Usuário</span>
@@ -574,9 +574,9 @@ export default function Maintenance({
           </div>
 
           {/* Users List Directory */}
-          <div className="lg:col-span-2 bg-white border border-slate-200 rounded p-6 space-y-4">
-            <h2 className="text-xs font-bold uppercase tracking-widest text-slate-900">Listagem Geral de Colaboradores Vinculados</h2>
-            <div className="border border-slate-200 rounded divide-y divide-slate-200 overflow-hidden">
+          <div className="lg:col-span-2 bg-white border border-slate-200/80 rounded-2xl shadow-[0_1px_2px_rgba(15,23,42,0.04)] p-6 space-y-4">
+            <h2 className="text-[15px] font-bold text-slate-900">Listagem Geral de Colaboradores Vinculados</h2>
+            <div className="border border-slate-200/80 rounded-xl divide-y divide-slate-100 overflow-hidden">
               {usuarios.map((usr) => {
                 const isEditing = editingUsuarioId === usr.id;
                 const profileObj = perfis.find(p => p.id === usr.perfilId);
@@ -734,8 +734,8 @@ export default function Maintenance({
       {activeTab === 'perfis' && (
         <div id="tab-content-perfis" className="grid grid-cols-1 lg:grid-cols-3 gap-8 animate-fadeIn">
           {/* Create Profile Form */}
-          <div className="bg-white border border-slate-200 rounded p-5 space-y-4 h-fit">
-            <h2 className="text-xs font-bold uppercase tracking-widest text-slate-900 border-b border-slate-100 pb-2">Novo Perfil de Permissões</h2>
+          <div className="bg-white border border-slate-200/80 rounded-2xl shadow-[0_1px_2px_rgba(15,23,42,0.04)] p-5 space-y-4 h-fit">
+            <h2 className="text-[15px] font-bold text-slate-900 border-b border-slate-100 pb-3">Novo Perfil de Permissões</h2>
             <form onSubmit={handleAddPerfil} className="space-y-4">
               <div>
                 <label className="text-[10px] uppercase font-bold text-slate-500 font-mono tracking-wider block mb-1.5">Nome do Perfil Técnico</label>
@@ -744,7 +744,7 @@ export default function Maintenance({
                   value={newPerfil.name}
                   onChange={(e) => setNewPerfil({ ...newPerfil, name: e.target.value })}
                   placeholder="Ex: Auditor Líder"
-                  className="w-full text-xs border border-slate-200 p-2.5 rounded focus:outline-none focus:ring-1 focus:ring-slate-900 bg-slate-50 font-medium"
+                  className="w-full text-sm border border-slate-200 px-3 py-2.5 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#1b4324]/20 focus:border-[#1b4324]/50 focus:bg-white bg-slate-50 transition-all font-medium"
                 />
               </div>
 
@@ -810,11 +810,20 @@ export default function Maintenance({
                   />
                   <span className="text-xs font-semibold text-slate-700">Acessar Manutenção do Sistema</span>
                 </label>
+                <label className="flex items-center space-x-2 cursor-pointer py-1 select-none">
+                  <input
+                    type="checkbox"
+                    checked={!!newPerfil.isSgiAdmin}
+                    onChange={(e) => setNewPerfil({ ...newPerfil, isSgiAdmin: e.target.checked })}
+                    className="accent-[#1b4324]"
+                  />
+                  <span className="text-xs font-semibold text-slate-700">Visão Administrador SGI (vê todas as abas da Gestão de Mudança)</span>
+                </label>
               </div>
 
               <button
                 type="submit"
-                className="cursor-pointer bg-[#1b4324] hover:bg-[#15341c] text-white w-full py-2.5 rounded text-xs font-bold uppercase tracking-wider flex items-center justify-center space-x-1.5 shadow-xs"
+                className="cursor-pointer bg-[#1b4324] hover:bg-[#245a30] text-white w-full py-2.5 rounded-xl text-sm font-semibold flex items-center justify-center gap-1.5 shadow-sm hover:shadow transition-all"
               >
                 <Plus className="h-4 w-4" />
                 <span>Criar Perfil</span>
@@ -823,9 +832,9 @@ export default function Maintenance({
           </div>
 
           {/* Granular Permission matrix for Profiles */}
-          <div className="lg:col-span-2 bg-white border border-slate-200 rounded p-6 space-y-4">
-            <h2 className="text-xs font-bold uppercase tracking-widest text-slate-900">Perfis com Configurações Granulares Ativas</h2>
-            <div className="border border-slate-200 rounded divide-y divide-slate-200 overflow-hidden">
+          <div className="lg:col-span-2 bg-white border border-slate-200/80 rounded-2xl shadow-[0_1px_2px_rgba(15,23,42,0.04)] p-6 space-y-4">
+            <h2 className="text-[15px] font-bold text-slate-900">Perfis com Configurações Granulares Ativas</h2>
+            <div className="border border-slate-200/80 rounded-xl divide-y divide-slate-100 overflow-hidden">
               {perfis.map((pf) => {
                 const isEditing = editingPerfilId === pf.id;
                 
@@ -840,7 +849,7 @@ export default function Maintenance({
                           className="text-xs border border-slate-300 p-1.5 rounded font-bold"
                         />
                       ) : (
-                        <h4 className="text-sm font-bold text-slate-900 uppercase tracking-tight">{pf.name}</h4>
+                        <h4 className="text-[15px] font-bold text-slate-900 tracking-tight">{pf.name}</h4>
                       )}
 
                       <div className="flex items-center space-x-1.5">
@@ -945,6 +954,15 @@ export default function Maintenance({
                             />
                             <span className="text-slate-700 font-medium">Manutenção</span>
                           </label>
+                          <label className="flex items-center space-x-1.5 cursor-pointer py-0.5 select-none text-[11px]">
+                            <input
+                              type="checkbox"
+                              checked={editingPerfilData.isSgiAdmin ?? editingPerfilData.id === 'perfil-sgi'}
+                              onChange={(e) => setEditingPerfilData({ ...editingPerfilData, isSgiAdmin: e.target.checked })}
+                              className="accent-slate-900"
+                            />
+                            <span className="text-slate-700 font-medium">Administrador SGI</span>
+                          </label>
                         </>
                       ) : (
                         <>
@@ -971,6 +989,10 @@ export default function Maintenance({
                           <div className="flex items-center space-x-1 text-[11px] font-medium text-slate-600">
                             <span className={`w-2 h-2 rounded-full inline-block ${pf.canAccessMaintenance ? 'bg-emerald-500' : 'bg-slate-300'}`} />
                             <span>Manutenção: <strong>{pf.canAccessMaintenance ? 'Sim' : 'Não'}</strong></span>
+                          </div>
+                          <div className="flex items-center space-x-1 text-[11px] font-medium text-slate-600">
+                            <span className={`w-2 h-2 rounded-full inline-block ${(pf.isSgiAdmin ?? pf.id === 'perfil-sgi') ? 'bg-emerald-500' : 'bg-slate-300'}`} />
+                            <span>Visão: <strong>{(pf.isSgiAdmin ?? pf.id === 'perfil-sgi') ? 'Administrador SGI' : 'Usuário Comum'}</strong></span>
                           </div>
                         </>
                       )}

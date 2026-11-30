@@ -6,3 +6,6 @@ coverage/
 *.log
 .env*
 !.env.example
+
+# Backups locais de versões anteriores
+_checkpoints/

@@ -93,6 +93,7 @@ export interface Perfil {
   canDeleteRac: boolean;
   canVerifyEfficacy: boolean;
   canAccessMaintenance: boolean;
+  isSgiAdmin?: boolean; // Visão de Administrador SGI (vê todas as abas da Gestão de Mudança)
 }
 
 export interface Usuario {

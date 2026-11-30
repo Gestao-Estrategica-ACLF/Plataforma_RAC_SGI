@@ -3,19 +3,116 @@
  * Designed with a strict multi-tenant schema matching user 'obraId' profiles.
  */
 
+// Esteira padrão (Mapeamento de Processo)
+export const DEFAULT_PIPELINE = ['Abertura', 'Planejamento', 'Avaliação', 'Execução', 'Concluído'] as const;
+// Esteira específica da Gestão de Mudança (MOC)
+export const MOC_PIPELINE = ['Abertas', 'Aguardando Aprovação', 'Em Execução', 'Concluídas', 'Aguardando Eficácia'] as const;
+
+export type SgiStatus = typeof DEFAULT_PIPELINE[number] | typeof MOC_PIPELINE[number];
+
+export const getPipeline = (module: string | null | undefined): readonly SgiStatus[] =>
+  module === 'mudanca' ? MOC_PIPELINE : DEFAULT_PIPELINE;
+
+// Status considerados "concluídos" para cálculo de resolutividade
+export const isDoneStatus = (status: string) =>
+  status === 'Concluído' || status === 'Concluídas' || status === 'Aguardando Eficácia';
+
+// Converte status legados das MOCs (antiga esteira) para a nova esteira
+const LEGACY_MOC_STATUS: Record<string, SgiStatus> = {
+  'Abertura': 'Abertas',
+  'Planejamento': 'Aguardando Aprovação',
+  'Avaliação': 'Aguardando Aprovação',
+  'Execução': 'Em Execução',
+  'Concluído': 'Concluídas'
+};
+
+export const normalizeSgiRecords = (records: SgiRecord[]): SgiRecord[] =>
+  records.map(r =>
+    r.module === 'mudanca' && LEGACY_MOC_STATUS[r.status]
+      ? { ...r, status: LEGACY_MOC_STATUS[r.status] }
+      : r
+  );
+
+// ---------- Formulário FORM.92 - Gestão de Mudanças ----------
+export interface MocCronogramaItem {
+  acao: string;
+  responsavel: string;
+  prazo: string;
+  status: string;
+}
+
+export interface MocFormData {
+  // Cabeçalho
+  titulo: string;
+  solicitadoPor: string;
+  setor: string;
+  dataSolicitacao: string;
+  numeroControle: string; // Preenchido por SGI
+  // 1.1 A) Descrição da solicitação
+  mudancaSolicitada: string;
+  situacaoAtual: string;
+  // 1.1 B) Origem da necessidade (múltipla escolha)
+  origens: string[];
+  origemOutra: string;
+  // 1.2 C) Avaliação de riscos e impactos
+  riscosImpactos: string;
+  // 1.2 D) Atualização do SGI
+  atualizacaoSgi: '' | 'Documentos' | 'Não se aplica';
+  documentosEspecificar: string;
+  // 1.3 E) / F)
+  viabilidadeTecnica: string;
+  recursos: string;
+  // 2. Cronograma
+  cronograma: MocCronogramaItem[];
+  // 3. Análise (SGI)
+  avaliadoPor: string;
+  avaliadorFuncao: string;
+  dataAnalise: string;
+  prioridade: '' | 'Emergencial' | 'Alta' | 'Média' | 'Baixa';
+  parecer: '' | 'Aprovada' | 'Aprovada parcialmente' | 'Rejeitada';
+  liberacaoRecursos: '' | 'Liberados' | 'Liberados parcialmente' | 'Não liberados' | 'Não aplicável';
+  liberacaoJustificativa: string;
+  // 4. Validação final
+  solicitanteNome: string;
+  solicitanteAssinatura: string;
+  solicitanteData: string;
+  aprovadorNome: string;
+  aprovadorAssinatura: string;
+  aprovadorData: string;
+  // 5. Eficácia
+  eficaciaObjetivo: '' | 'Sim' | 'Parcialmente' | 'Não';
+  eficaciaComunicada: '' | 'Sim, para todos os envolvidos' | 'Parcialmente' | 'Não';
+  eficaciaCronograma: '' | 'Sim' | 'Não';
+  avaliadorEficacia: string;
+  dataEficacia: string;
+}
+
+export const emptyMocForm = (): MocFormData => ({
+  titulo: '', solicitadoPor: '', setor: '', dataSolicitacao: new Date().toISOString().split('T')[0], numeroControle: '',
+  mudancaSolicitada: '', situacaoAtual: '', origens: [], origemOutra: '', riscosImpactos: '',
+  atualizacaoSgi: '', documentosEspecificar: '', viabilidadeTecnica: '', recursos: '',
+  cronograma: Array.from({ length: 4 }, () => ({ acao: '', responsavel: '', prazo: '', status: '' })),
+  avaliadoPor: '', avaliadorFuncao: '', dataAnalise: '', prioridade: '', parecer: '',
+  liberacaoRecursos: '', liberacaoJustificativa: '',
+  solicitanteNome: '', solicitanteAssinatura: '', solicitanteData: '',
+  aprovadorNome: '', aprovadorAssinatura: '', aprovadorData: '',
+  eficaciaObjetivo: '', eficaciaComunicada: '', eficaciaCronograma: '', avaliadorEficacia: '', dataEficacia: ''
+});
+
 export interface SgiRecord {
   id: string;
   obraId: string;
   module: 'mudanca' | 'processo_fluxo' | 'processo_riscos' | 'processo_oportunidades' | 'processo_indicadores' | 'processo_acoes';
   title: string;
   description: string;
-  status: 'Abertura' | 'Planejamento' | 'Avaliação' | 'Execução' | 'Concluído';
+  status: SgiStatus;
   responsible: string;
   date: string;
   priority?: 'Baixa' | 'Média' | 'Alta' | 'Crítica';
   impactArea?: string;
   targetValue?: string;
   currentValue?: string;
+  moc?: MocFormData; // Dados completos do FORM.92 (apenas módulo 'mudanca')
 }
 
 export const INITIAL_SGI_RECORDS: SgiRecord[] = [

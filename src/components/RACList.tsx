@@ -20,7 +20,8 @@ import {
   ArrowUpDown,
   SlidersHorizontal,
   Plus,
-  Building
+  Building,
+  ArrowLeft
 } from 'lucide-react';
 import { SECTORS, ORIGINS } from '../data/mockData';
 
@@ -121,53 +122,54 @@ export default function RACList({
   const getEfficacyBadgeClass = (status: 'Eficaz' | 'Ineficaz' | 'Em Avaliação') => {
     switch (status) {
       case 'Eficaz':
-        return 'bg-[#1b4324]/10 text-[#1b4324] border-[#1b4324]/40';
+        return 'bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200';
       case 'Ineficaz':
-        return 'bg-rose-50 text-rose-700 border-rose-200';
+        return 'bg-rose-50 text-rose-700 ring-1 ring-rose-200';
       default:
-        return 'bg-[#cca43b]/10 text-[#cca43b] border-[#cca43b]/40';
+        return 'bg-amber-50 text-amber-700 ring-1 ring-amber-200';
     }
   };
 
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6" id="rac-list-container">
       {/* Search and Main Toolbar */}
-      <div className="flex flex-col md:flex-row gap-4 justify-between items-stretch md:items-center">
+      <div className="flex flex-col md:flex-row gap-4 justify-between items-stretch md:items-end">
         {/* Title and stats summary */}
         <div>
-          <h2 className="text-xl font-bold text-slate-900 tracking-tight flex items-center space-x-2">
-            <span>Registros de Análise de Causa (RAC)</span>
-            <span className="text-sm font-semibold bg-slate-100 text-slate-600 px-2.5 py-0.5 rounded-full font-mono">
-              {filteredRacs.length}
-            </span>
-          </h2>
-          <p className="text-slate-500 text-xs mt-1">Busque, filtre e gerencie todas as não conformidades e problemas detectados.</p>
-        </div>
-
-        {/* Buttons */}
-        <div className="flex items-center space-x-2">
           {onBackToPortal && (
             <button
               onClick={onBackToPortal}
-              className="px-3.5 py-2 text-xs font-bold text-slate-600 hover:text-[#1b4324] bg-white border border-slate-200 hover:border-[#1b4324] rounded-lg shadow-xs transition-all cursor-pointer"
+              className="inline-flex items-center gap-1.5 bg-[#1b4324] hover:bg-[#245a30] text-white text-sm font-semibold pl-2.5 pr-3.5 py-1.5 rounded-xl shadow-sm hover:shadow cursor-pointer transition-all group mb-3"
             >
-              ← Painel Portal
+              <ArrowLeft className="h-4 w-4 text-white group-hover:-translate-x-0.5 transition-transform" />
+              Voltar
             </button>
           )}
+          <div className="flex items-center gap-2.5">
+            <h2 className="text-2xl sm:text-[28px] font-extrabold text-slate-900 tracking-tight">Registros (RAC)</h2>
+            <span className="rounded-full bg-[#1b4324]/[0.07] text-[#1b4324] px-2.5 py-0.5 text-xs font-bold tabular-nums">
+              {filteredRacs.length}
+            </span>
+          </div>
+          <p className="text-slate-500 text-sm mt-1">Busque, filtre e gerencie as análises de causa e não conformidades.</p>
+        </div>
+
+        {/* Buttons */}
+        <div className="flex items-center gap-2.5">
 
           <button
             id="toggle-filters-btn"
             onClick={() => setShowFilters(!showFilters)}
-            className={`cursor-pointer px-3.5 py-2 rounded-lg text-xs uppercase tracking-wider font-semibold border flex items-center space-x-1.5 transition-all ${
+            className={`cursor-pointer px-3.5 py-2 rounded-xl text-sm font-semibold border flex items-center gap-1.5 transition-all ${
               showFilters || selectedSector !== 'Todos' || selectedOrigin !== 'Todos' || selectedEfficacy !== 'Todos' || selectedResponsible !== 'Todos'
-                ? 'bg-[#1b4324] border-[#1b4324] text-white shadow-sm'
-                : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
+                ? 'bg-[#1b4324]/[0.07] border-[#1b4324]/30 text-[#1b4324]'
+                : 'bg-white border-slate-200 text-slate-700 hover:border-[#1b4324]/40 shadow-[0_1px_2px_rgba(15,23,42,0.04)]'
             }`}
           >
             <SlidersHorizontal className="h-4 w-4" />
             <span>Filtros</span>
             {(selectedSector !== 'Todos' || selectedOrigin !== 'Todos' || selectedEfficacy !== 'Todos' || selectedResponsible !== 'Todos') && (
-              <span className="w-2 h-2 rounded-full bg-white" />
+              <span className="w-2 h-2 rounded-full bg-[#1b4324]" />
             )}
           </button>
 
@@ -175,10 +177,10 @@ export default function RACList({
             <button
               id="create-rac-floating-btn"
               onClick={onNewRac}
-              className="cursor-pointer bg-[#1b4324] hover:bg-[#15341c] text-white px-4 py-2 rounded-lg text-xs font-bold uppercase tracking-wider shadow-sm flex items-center space-x-1.5"
+              className="cursor-pointer bg-[#1b4324] hover:bg-[#245a30] text-white px-3.5 py-2 rounded-xl text-sm font-semibold shadow-sm hover:shadow transition-all flex items-center gap-1.5"
             >
-              <Plus className="h-4.5 w-4.5" />
-              <span>Criar RAC</span>
+              <Plus className="h-4 w-4" />
+              <span>Nova RAC</span>
             </button>
           )}
         </div>
@@ -189,17 +191,17 @@ export default function RACList({
         <motion.div 
           initial={{ opacity: 0, height: 0 }}
           animate={{ opacity: 1, height: 'auto' }}
-          className="bg-slate-50 border border-slate-200 rounded-xl p-5 grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-4"
+          className="bg-white border border-slate-200/80 rounded-2xl shadow-[0_1px_2px_rgba(15,23,42,0.04)] p-5 grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-4"
           id="filters-drawer"
         >
           {/* Sector Filter */}
           <div className="space-y-1.5">
-            <label className="text-xs font-bold text-slate-500 uppercase tracking-widest block">Setor/Processo</label>
+            <label className="text-xs font-semibold text-slate-500 block">Setor/Processo</label>
             <select
               id="filter-sector"
               value={selectedSector}
               onChange={(e) => setSelectedSector(e.target.value)}
-              className="w-full text-xs bg-white border border-slate-200 rounded p-2 focus:ring-1 focus:ring-slate-900 focus:outline-none font-medium"
+              className="w-full text-sm bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 focus:ring-2 focus:ring-[#1b4324]/20 focus:border-[#1b4324]/50 focus:outline-none font-medium text-slate-800 cursor-pointer transition-all"
             >
               <option value="Todos">Todos os Setores</option>
               {SECTORS.map(sec => <option key={sec} value={sec}>{sec}</option>)}
@@ -208,12 +210,12 @@ export default function RACList({
 
           {/* Origin Filter */}
           <div className="space-y-1.5">
-            <label className="text-xs font-bold text-slate-500 uppercase tracking-widest block">Origem de Abertura</label>
+            <label className="text-xs font-semibold text-slate-500 block">Origem de Abertura</label>
             <select
               id="filter-origin"
               value={selectedOrigin}
               onChange={(e) => setSelectedOrigin(e.target.value)}
-              className="w-full text-xs bg-white border border-slate-200 rounded p-2 focus:ring-1 focus:ring-slate-900 focus:outline-none font-medium"
+              className="w-full text-sm bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 focus:ring-2 focus:ring-[#1b4324]/20 focus:border-[#1b4324]/50 focus:outline-none font-medium text-slate-800 cursor-pointer transition-all"
             >
               <option value="Todos">Todas as Origens</option>
               {ORIGINS.map(org => <option key={org} value={org}>{org}</option>)}
@@ -222,12 +224,12 @@ export default function RACList({
 
           {/* Responsible Filter */}
           <div className="space-y-1.5">
-            <label className="text-xs font-bold text-slate-500 uppercase tracking-widest block">Responsável</label>
+            <label className="text-xs font-semibold text-slate-500 block">Responsável</label>
             <select
               id="filter-responsible"
               value={selectedResponsible}
               onChange={(e) => setSelectedResponsible(e.target.value)}
-              className="w-full text-xs bg-white border border-slate-200 rounded p-2 focus:ring-1 focus:ring-slate-900 focus:outline-none font-medium"
+              className="w-full text-sm bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 focus:ring-2 focus:ring-[#1b4324]/20 focus:border-[#1b4324]/50 focus:outline-none font-medium text-slate-800 cursor-pointer transition-all"
             >
               <option value="Todos">Todos os Responsáveis</option>
               {availableResponsibles.map(resp => (
@@ -240,12 +242,12 @@ export default function RACList({
 
           {/* Efficacy Filter */}
           <div className="space-y-1.5">
-            <label className="text-xs font-bold text-slate-500 uppercase tracking-widest block">Eficácia (SGI)</label>
+            <label className="text-xs font-semibold text-slate-500 block">Eficácia (SGI)</label>
             <select
               id="filter-efficacy"
               value={selectedEfficacy}
               onChange={(e) => setSelectedEfficacy(e.target.value)}
-              className="w-full text-xs bg-white border border-slate-200 rounded p-2 focus:ring-1 focus:ring-slate-900 focus:outline-none font-medium"
+              className="w-full text-sm bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 focus:ring-2 focus:ring-[#1b4324]/20 focus:border-[#1b4324]/50 focus:outline-none font-medium text-slate-800 cursor-pointer transition-all"
             >
               <option value="Todos">Todos os Status</option>
               <option value="Em Avaliação">Em Avaliação</option>
@@ -256,12 +258,12 @@ export default function RACList({
 
           {/* Sort By Filter */}
           <div className="space-y-1.5">
-            <label className="text-xs font-bold text-slate-500 uppercase tracking-widest block">Ordenação</label>
+            <label className="text-xs font-semibold text-slate-500 block">Ordenação</label>
             <select
               id="filter-sort"
               value={sortBy}
               onChange={(e) => setSortBy(e.target.value as any)}
-              className="w-full text-xs bg-white border border-slate-200 rounded p-2 focus:ring-1 focus:ring-slate-900 focus:outline-none font-medium"
+              className="w-full text-sm bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 focus:ring-2 focus:ring-[#1b4324]/20 focus:border-[#1b4324]/50 focus:outline-none font-medium text-slate-800 cursor-pointer transition-all"
             >
               <option value="date-desc">Data (Recente → Antiga)</option>
               <option value="date-asc">Data (Antiga → Recente)</option>
@@ -270,12 +272,12 @@ export default function RACList({
             </select>
           </div>
 
-          <div className="sm:col-span-2 md:col-span-3 lg:col-span-5 flex justify-end items-center pt-2 border-t border-slate-200">
+          <div className="sm:col-span-2 md:col-span-3 lg:col-span-5 flex justify-end items-center pt-3 border-t border-slate-100">
             <button
               onClick={clearFilters}
-              className="text-xs text-rose-600 hover:text-rose-800 font-semibold cursor-pointer underline hover:no-underline transition-colors block"
+              className="text-xs text-rose-600 hover:bg-rose-50 px-3 py-1.5 rounded-lg font-semibold cursor-pointer transition-colors block"
             >
-              Limpar Todos os Ajustes
+              Limpar filtros
             </button>
           </div>
         </motion.div>
@@ -291,8 +293,8 @@ export default function RACList({
           id="rac-search-input"
           value={searchTerm}
           onChange={(e) => setSearchTerm(e.target.value)}
-          placeholder="Pesquise por código de controle, descrição do problema, local ou responsável pela abertura..."
-          className="block w-full pl-11 pr-4 py-3 border border-slate-200 rounded-lg bg-white text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-1 focus:ring-[#1b4324] transition-all"
+          placeholder="Buscar por código, problema, local ou responsável..."
+          className="block w-full pl-11 pr-10 py-3 border border-slate-200/80 rounded-2xl bg-white text-sm text-slate-900 placeholder:text-slate-400 shadow-[0_1px_2px_rgba(15,23,42,0.04)] focus:outline-none focus:ring-2 focus:ring-[#1b4324]/20 focus:border-[#1b4324]/50 transition-all"
         />
         {searchTerm && (
           <button
@@ -306,25 +308,25 @@ export default function RACList({
 
       {/* RAC Grid/List Output */}
       {filteredRacs.length === 0 ? (
-        <div className="bg-white border border-slate-200 rounded-xl py-16 px-4 flex flex-col items-center justify-center text-center space-y-4">
-          <div className="bg-slate-100 text-slate-400 p-4 rounded-full">
+        <div className="bg-white border border-slate-200/80 rounded-2xl py-16 px-4 flex flex-col items-center justify-center text-center space-y-4">
+          <div className="bg-[#1b4324]/[0.07] text-[#1b4324]/60 p-4 rounded-2xl">
             <Search className="h-8 w-8" />
           </div>
           <div className="max-w-md space-y-1">
-            <h3 className="text-sm font-bold text-slate-900 uppercase tracking-wider">Nenhum Registro Encontrado</h3>
+            <h3 className="text-base font-bold text-slate-900">Nenhum registro encontrado</h3>
             <p className="text-slate-500 text-xs leading-relaxed">
               Não encontramos nenhum RAC que corresponda com sua pesquisa atual ou aos filtros selecionados.
             </p>
           </div>
           <button
             onClick={clearFilters}
-            className="text-xs font-bold uppercase tracking-wider text-white bg-[#1b4324] hover:bg-[#15341c] px-4 py-2 rounded-lg transition-colors cursor-pointer"
+            className="text-sm font-semibold text-white bg-[#1b4324] hover:bg-[#245a30] px-4 py-2 rounded-xl shadow-sm transition-colors cursor-pointer"
           >
-            Limpar filtros e redefinir busca
+            Limpar filtros e busca
           </button>
         </div>
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6" id="rac-grid">
+        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4" id="rac-grid">
           {filteredRacs.map((rac) => {
             // Action plan computations for this individual card
             const totalActions = rac.actionPlan.length;
@@ -336,98 +338,72 @@ export default function RACList({
                 key={rac.id}
                 initial={{ opacity: 0, scale: 0.98 }}
                 animate={{ opacity: 1, scale: 1 }}
-                className="bg-white border border-slate-200 hover:border-slate-350 rounded-xl shadow-xs hover:shadow-xs transition-all duration-150 flex flex-col justify-between overflow-hidden relative group cursor-pointer"
+                className="bg-white border border-slate-200/80 hover:border-[#1b4324]/30 rounded-2xl shadow-[0_1px_2px_rgba(15,23,42,0.04)] hover:shadow-md hover:-translate-y-0.5 transition-all duration-300 ease-out flex flex-col overflow-hidden relative group cursor-pointer"
                 onClick={() => onSelectRac(rac.id)}
+                title={rac.location ? `Local: ${rac.location}` : undefined}
               >
-                {/* Visual Accent bar depending on efficacy */}
-                <div className={`h-1.5 w-full ${
-                  rac.efficacyStatus === 'Eficaz' ? 'bg-[#1b4324]' : rac.efficacyStatus === 'Ineficaz' ? 'bg-rose-500' : 'bg-[#cca43b]'
-                }`} />
-
-                {/* Card Header Body */}
-                <div className="p-5 flex-1 space-y-3.5">
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs font-mono font-extrabold text-slate-700 bg-slate-100 px-2.5 py-1 rounded">
+                {/* Faixa de status (eficácia) */}
+                <div className="p-4 flex-1 flex flex-col gap-3">
+                  {/* 1. Código + status */}
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[11px] font-mono font-bold text-[#1b4324] bg-[#1b4324]/[0.07] px-1.5 py-0.5 rounded-md">
                       {rac.controlCode}
                     </span>
-                    
-                    <span className={`text-[11px] uppercase tracking-wide font-bold px-2 py-0.5 border rounded-full ${getEfficacyBadgeClass(rac.efficacyStatus)}`}>
-                      {rac.efficacyStatus === 'Em Avaliação' ? 'Em Avaliação' : `SGI: ${rac.efficacyStatus}`}
+                    <span className={`inline-flex items-center gap-1.5 text-[11px] font-semibold px-2 py-0.5 rounded-full whitespace-nowrap ${getEfficacyBadgeClass(rac.efficacyStatus)}`}>
+                      <span className="w-1.5 h-1.5 rounded-full bg-current" />
+                      {rac.efficacyStatus}
                     </span>
                   </div>
 
-                  {/* Metadata line */}
-                  <div className="flex items-center space-x-2 text-[11px] text-slate-400 font-medium">
-                    <span className="bg-slate-100 text-slate-800 px-1.5 py-0.5 rounded font-mono font-bold leading-none">
+                  {/* 2. O problema (informação principal) */}
+                  <p className="text-sm font-semibold text-slate-900 leading-snug line-clamp-2 min-h-[2.5rem]">
+                    {rac.problemDescription || 'Sem descrição do problema'}
+                  </p>
+
+                  {/* 3. Contexto em uma linha: obra • setor • data */}
+                  <div className="flex items-center gap-x-3 gap-y-1 flex-wrap text-[11px] text-slate-500">
+                    <span className="flex items-center gap-1 min-w-0">
+                      <Building className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                      <span className="truncate max-w-[140px]">{obras?.find(o => o.id === rac.obraId)?.name || rac.obraId}</span>
+                    </span>
+                    <span className="flex items-center gap-1">
+                      <span className="w-1 h-1 rounded-full bg-slate-300" />
                       {rac.sector}
                     </span>
-                    <span>•</span>
-                    <span className="flex items-center">
-                      <Calendar className="w-3 h-3 text-slate-400 mr-1" />
+                    <span className="flex items-center gap-1">
+                      <Calendar className="w-3.5 h-3.5 text-slate-400" />
                       {new Date(rac.createdAt).toLocaleDateString('pt-BR')}
                     </span>
                   </div>
+                </div>
 
-                  {/* Problem Description */}
-                  <div className="space-y-1">
-                    <h4 className="text-xs font-bold uppercase tracking-tight text-slate-900 group-hover:text-slate-950 transition-colors line-clamp-1 leading-tight">
-                      Causa Raiz: {rac.causesAnalysis[0]?.cause || 'Não definida'}
-                    </h4>
-                    <p className="text-xs text-slate-500 line-clamp-3 leading-relaxed">
-                      {rac.problemDescription}
-                    </p>
-                  </div>
+                {/* 4. Rodapé: responsável + progresso do plano + ações */}
+                <div className="px-4 py-3 border-t border-slate-100 flex items-center gap-3">
+                  <span
+                    className="w-7 h-7 rounded-full bg-[#1b4324]/10 text-[#1b4324] text-[10px] font-black flex items-center justify-center shrink-0"
+                    title={`Aberto por: ${rac.openedBy}`}
+                  >
+                    {(rac.openedBy || '?').split(/\s+/).filter(Boolean).slice(0, 2).map(p => p[0]?.toUpperCase()).join('')}
+                  </span>
 
-                  {/* Obra and Location details */}
-                  <div className="text-[11px] text-slate-400 font-medium bg-slate-50/70 p-2 rounded border border-slate-100 space-y-1">
-                    <div className="flex items-center justify-between">
-                      <span className="font-semibold text-slate-500">Obra:</span>
-                      <span className="text-slate-800 font-bold">{obras?.find(o => o.id === rac.obraId)?.name || rac.obraId}</span>
+                  <div className="flex-1 min-w-0" title={`Plano de ação: ${completedActions} de ${totalActions} concluídas`}>
+                    <div className="flex items-center justify-between text-[10.5px] text-slate-500 mb-1">
+                      <span className="truncate">{rac.openedBy}</span>
+                      <span className="font-mono font-semibold shrink-0 ml-2">
+                        {totalActions ? `${completedActions}/${totalActions} ações` : 'Sem ações'}
+                      </span>
                     </div>
-                    {rac.location && (
-                      <div className="flex items-center justify-between border-t border-slate-200/50 pt-1 mt-1">
-                        <span className="font-semibold text-slate-500">Local:</span>
-                        <span className="text-slate-700 font-medium truncate max-w-[180px]" title={rac.location}>{rac.location}</span>
-                      </div>
-                    )}
-                  </div>
-                </div>
-
-                {/* Progress in Action Plans */}
-                <div className="px-5 pb-3 border-t border-slate-50 pt-3 bg-slate-50/20">
-                  <div className="flex items-center justify-between text-[11px] font-medium text-slate-500 mb-1">
-                    <span className="flex items-center space-x-1">
-                      <Clock className="w-3 h-3 text-slate-400" />
-                      <span>Plano de Ação:</span>
-                    </span>
-                    <span className="font-semibold font-mono">
-                      {completedActions}/{totalActions} ({progressPct}%)
-                    </span>
-                  </div>
-                  <div className="w-full bg-slate-100 h-1 rounded overflow-hidden">
-                    <motion.div
-                      className="bg-[#1b4324] h-full rounded"
-                      initial={{ width: 0 }}
-                      animate={{ width: `${progressPct}%` }}
-                      transition={{ duration: 0.5 }}
-                    />
-                  </div>
-                </div>
-
-                {/* Card Footer Actions */}
-                <div className="p-4 border-t border-slate-100 flex items-center justify-between bg-slate-50/40">
-                  <div className="flex items-center space-x-1.5 text-xs text-slate-400 font-medium">
-                    <User className="h-3.5 w-3.5 text-[#1b4324]" />
-                    <span className="line-clamp-1 leading-none">Por: {rac.openedBy}</span>
+                    <div className="w-full bg-slate-100 h-1.5 rounded-full overflow-hidden">
+                      <motion.div
+                        className="bg-gradient-to-r from-[#2d6a4f] to-[#1b4324] h-full rounded-full"
+                        initial={{ width: 0 }}
+                        animate={{ width: `${progressPct}%` }}
+                        transition={{ duration: 0.5 }}
+                      />
+                    </div>
                   </div>
 
-                  <div className="flex items-center space-x-1" onClick={(e) => e.stopPropagation()}>
-                    <button
-                      onClick={() => onSelectRac(rac.id)}
-                      className="text-xs font-bold text-slate-800 hover:text-white bg-white hover:bg-[#1b4324] border border-slate-200 hover:border-[#1b4324] px-3 py-1.5 rounded-lg transition-colors cursor-pointer"
-                    >
-                      Ver Detalhes
-                    </button>
+                  <div className="flex items-center shrink-0" onClick={(e) => e.stopPropagation()}>
                     {canDeleteRac && (
                       <button
                         onClick={() => {
@@ -435,12 +411,19 @@ export default function RACList({
                             onDeleteRac(rac.id);
                           }
                         }}
-                        className="p-2 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded transition-colors cursor-pointer"
+                        className="p-1.5 text-slate-300 opacity-0 group-hover:opacity-100 hover:text-rose-600 hover:bg-rose-50 rounded-md transition-all cursor-pointer"
                         title="Excluir RAC"
                       >
-                        <Trash2 className="h-4.5 w-4.5" />
+                        <Trash2 className="h-4 w-4" />
                       </button>
                     )}
+                    <button
+                      onClick={() => onSelectRac(rac.id)}
+                      className="p-1.5 text-slate-400 group-hover:text-[#1b4324] rounded-md transition-colors cursor-pointer"
+                      title="Ver detalhes"
+                    >
+                      <ChevronRight className="h-4 w-4 group-hover:translate-x-0.5 transition-transform" />
+                    </button>
                   </div>
                 </div>
               </motion.div>

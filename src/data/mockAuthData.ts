@@ -16,7 +16,8 @@ export const INITIAL_PERFIS: Perfil[] = [
     canEditRac: true,
     canDeleteRac: true,
     canVerifyEfficacy: true,
-    canAccessMaintenance: true
+    canAccessMaintenance: true,
+    isSgiAdmin: true
   },
   {
     id: 'perfil-coord',

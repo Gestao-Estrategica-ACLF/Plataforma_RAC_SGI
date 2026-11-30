@@ -6,7 +6,7 @@
 import React, { useState, useRef } from 'react';
 import { motion } from 'motion/react';
 import { RAC, ActionPlanItem, WhyAnalysis, Obra, Usuario, Perfil } from '../types';
-import logoImg from '../../img/logomarcaSGI.png';
+import logoImg from '../../img/logo_aclf_horizontal_cor.png';
 import { 
   ArrowLeft, 
   Save, 
@@ -323,10 +323,10 @@ export default function RACForm({ rac, onSave, onCancel, obras, currentUser, use
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 print:hidden" id="form-toolbar">
         <button
           onClick={onCancel}
-          className="flex items-center space-x-2 text-slate-600 hover:text-slate-900 font-semibold text-sm cursor-pointer"
+          className="inline-flex items-center gap-1.5 bg-[#1b4324] hover:bg-[#245a30] text-white text-sm font-semibold pl-2.5 pr-3.5 py-1.5 rounded-xl shadow-sm hover:shadow cursor-pointer transition-all group"
         >
-          <ArrowLeft className="h-4.5 w-4.5" />
-          <span>Voltar para registros</span>
+          <ArrowLeft className="h-4 w-4 text-white group-hover:-translate-x-0.5 transition-transform" />
+          <span>Voltar</span>
         </button>
 
         <div className="flex items-center space-x-2">
@@ -1127,7 +1127,7 @@ export default function RACForm({ rac, onSave, onCancel, obras, currentUser, use
             <div className="col-span-4 border-r border-slate-300 p-3 flex flex-col justify-center items-center bg-slate-50/20">
               {/* ACLF Logo block */}
               <div className="flex items-center justify-center select-none font-sans">
-                <img src={logoImg} alt="Grupo ACLF" className="h-[105px] w-auto object-contain shrink-0 max-w-full" />
+                <img src={logoImg} alt="Grupo ACLF" className="h-[70px] w-auto object-contain shrink-0 max-w-full" />
               </div>
             </div>
 

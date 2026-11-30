@@ -27,8 +27,9 @@ import {
   Target
 } from 'lucide-react';
 import { Usuario, Obra, Perfil, RAC } from '../types';
-import { INITIAL_SGI_RECORDS, SgiRecord } from '../data/mockSgiModules';
-import logoImg from '../../img/logomarcaSGI.png';
+import { INITIAL_SGI_RECORDS, SgiRecord, MocFormData, emptyMocForm, getPipeline, isDoneStatus, normalizeSgiRecords } from '../data/mockSgiModules';
+import MocForm from './MocForm';
+import logoImg from '../../img/logo_aclf_horizontal_cor.png';
 
 interface SgiHubProps {
   currentUser: Usuario;
@@ -36,6 +37,9 @@ interface SgiHubProps {
   obras: Obra[];
   racList?: RAC[];
   onSelectTab: (tab: 'portal' | 'dashboard' | 'list' | 'maintenance') => void;
+  navRequest?: { target: 'hub' | 'mudanca' | 'mapeamento'; nonce: number } | null;
+  onNavConsumed?: () => void;
+  onViewChange?: (view: 'hub' | 'mudanca' | 'mapeamento') => void;
 }
 
 export default function SgiHub({ 
@@ -43,7 +47,10 @@ export default function SgiHub({
   userProfile, 
   obras, 
   racList,
-  onSelectTab 
+  onSelectTab,
+  navRequest,
+  onNavConsumed,
+  onViewChange
 }: SgiHubProps) {
   // Current screen states
   // 'hub': selection screen
@@ -63,6 +70,35 @@ export default function SgiHub({
   // Active Area within the Base Module View ('form' | 'movements' | 'dashboard')
   const [activeSubTab, setActiveSubTab] = useState<'form' | 'movements' | 'dashboard'>('form');
 
+  // Pedidos de navegação vindos da barra lateral
+  useEffect(() => {
+    if (!navRequest) return;
+    if (navRequest.target === 'mudanca') {
+      setActiveModule('mudanca');
+      setActiveSubTab('form');
+      setCurrentScreen('module');
+    } else if (navRequest.target === 'mapeamento') {
+      setActiveModule(null);
+      setCurrentScreen('mapeamento_menu');
+    } else {
+      setActiveModule(null);
+      setCurrentScreen('hub');
+    }
+    onNavConsumed?.();
+    window.scrollTo({ top: 0 });
+  }, [navRequest?.nonce]);
+
+  // Informa à barra lateral qual tela do Portal está aberta (para destacar o item)
+  useEffect(() => {
+    const view =
+      activeModule === 'mudanca'
+        ? 'mudanca'
+        : currentScreen === 'mapeamento_menu' || (activeModule && activeModule.startsWith('processo_'))
+        ? 'mapeamento'
+        : 'hub';
+    onViewChange?.(view);
+  }, [currentScreen, activeModule]);
+
   // Multi-tenant Active Work state
   // Regular users are LOCKED to their `currentUser.obraId`. Admins (canViewAllObras) can switch.
   const [activeObraId, setActiveObraId] = useState<string>(() => {
@@ -76,11 +112,12 @@ export default function SgiHub({
   const [sgiRecords, setSgiRecords] = useState<SgiRecord[]>(() => {
     try {
       const stored = localStorage.getItem('sgi_modules_records');
-      if (stored) return JSON.parse(stored);
-      localStorage.setItem('sgi_modules_records', JSON.stringify(INITIAL_SGI_RECORDS));
-      return INITIAL_SGI_RECORDS;
+      const base: SgiRecord[] = stored ? JSON.parse(stored) : INITIAL_SGI_RECORDS;
+      const normalized = normalizeSgiRecords(base);
+      localStorage.setItem('sgi_modules_records', JSON.stringify(normalized));
+      return normalized;
     } catch {
-      return INITIAL_SGI_RECORDS;
+      return normalizeSgiRecords(INITIAL_SGI_RECORDS);
     }
   });
 
@@ -113,6 +150,105 @@ export default function SgiHub({
     rec.module === activeModule && rec.obraId === activeObraId
   );
 
+  // Visões de acesso: Administrador (usuário SGI) x Usuário comum (demais áreas)
+  // Perfis antigos salvos sem o flag caem no perfil SGI padrão.
+  const isSgiAdmin = userProfile?.isSgiAdmin ?? userProfile?.id === 'perfil-sgi';
+  // Na Gestão de Mudança, o usuário comum só acessa a aba Formulários
+  const restrictToForm = activeModule === 'mudanca' && !isSgiAdmin;
+  const currentSubTab = restrictToForm ? 'form' : activeSubTab;
+
+  // ---------- Gestão de Mudança: formulário FORM.92 ----------
+  const [editingMocId, setEditingMocId] = useState<string | null>(null);
+  const [mocFormKey, setMocFormKey] = useState(0); // força remontar o formulário (limpar)
+  useEffect(() => { setEditingMocId(null); }, [activeModule]);
+
+  const editingMoc = editingMocId ? sgiRecords.find(r => r.id === editingMocId) : undefined;
+  const mocInitialData = (rec?: SgiRecord): MocFormData | undefined => {
+    if (!rec) return undefined;
+    if (rec.moc) return rec.moc;
+    // Registros antigos (sem FORM.92): aproveita os dados básicos
+    return {
+      ...emptyMocForm(),
+      titulo: rec.title,
+      solicitadoPor: rec.responsible,
+      setor: rec.impactArea || '',
+      dataSolicitacao: rec.date,
+      mudancaSolicitada: rec.description
+    };
+  };
+
+  const prioridadeToPriority = (p: MocFormData['prioridade']): SgiRecord['priority'] =>
+    p === 'Emergencial' ? 'Crítica' : p === 'Alta' ? 'Alta' : p === 'Baixa' ? 'Baixa' : 'Média';
+
+  const handleMocSubmit = (data: MocFormData) => {
+    if (editingMoc) {
+      const updated = sgiRecords.map(r =>
+        r.id === editingMoc.id && r.obraId === activeObraId
+          ? {
+              ...r,
+              title: data.titulo,
+              description: data.mudancaSolicitada,
+              responsible: data.solicitadoPor,
+              date: data.dataSolicitacao,
+              impactArea: data.setor,
+              priority: data.prioridade ? prioridadeToPriority(data.prioridade) : r.priority,
+              moc: data
+            }
+          : r
+      );
+      saveRecords(updated);
+      setNotification('Formulário de Gestão de Mudança atualizado com sucesso!');
+      setTimeout(() => setNotification(null), 4000);
+      setEditingMocId(null);
+      setActiveSubTab('movements');
+      return;
+    }
+
+    const newRecord: SgiRecord = {
+      id: `mudanca-${Date.now()}`,
+      obraId: activeObraId,
+      module: 'mudanca',
+      title: data.titulo,
+      description: data.mudancaSolicitada,
+      status: getPipeline('mudanca')[0],
+      responsible: data.solicitadoPor,
+      date: data.dataSolicitacao,
+      priority: prioridadeToPriority(data.prioridade),
+      impactArea: data.setor,
+      moc: data
+    };
+    saveRecords([newRecord, ...sgiRecords]);
+    setMocFormKey(k => k + 1);
+    if (isSgiAdmin) {
+      setNotification('Solicitação de mudança registrada com sucesso!');
+      setActiveSubTab('movements');
+    } else {
+      setNotification('Solicitação de mudança enviada com sucesso! A equipe SGI fará a análise e o acompanhamento.');
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+    setTimeout(() => setNotification(null), 5000);
+  };
+
+  // Esteira (colunas do kanban) do módulo ativo
+  const pipeline = getPipeline(activeModule);
+
+  // Filtro de período (mês/ano) da aba de Indicadores
+  const [dashMonth, setDashMonth] = useState<string>('all'); // '01'..'12' | 'all'
+  const [dashYear, setDashYear] = useState<string>('all');   // 'YYYY' | 'all'
+  const availableYears: string[] = Array.from<string>(
+    new Set(filteredRecords.map(r => (r.date || '').slice(0, 4)).filter(y => /^\d{4}$/.test(y)))
+  ).sort((a, b) => b.localeCompare(a));
+  const dashboardRecords = filteredRecords.filter(r => {
+    const [y, m] = (r.date || '').split('-');
+    if (dashYear !== 'all' && y !== dashYear) return false;
+    if (dashMonth !== 'all' && m !== dashMonth) return false;
+    return true;
+  });
+  const MONTHS = ['Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho', 'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro'];
+  const periodLabel = dashMonth === 'all' && dashYear === 'all'
+    ? 'Todo o período'
+    : `${dashMonth !== 'all' ? MONTHS[parseInt(dashMonth, 10) - 1] : 'Todos os meses'} / ${dashYear !== 'all' ? dashYear : 'Todos os anos'}`;
+
   // Reset form inputs
   const resetForm = () => {
     setFormData({
@@ -140,7 +276,7 @@ export default function SgiHub({
       module: activeModule!,
       title: formData.title,
       description: formData.description,
-      status: 'Abertura',
+      status: getPipeline(activeModule)[0],
       responsible: formData.responsible,
       date: new Date().toISOString().split('T')[0],
       priority: formData.priority,
@@ -158,21 +294,24 @@ export default function SgiHub({
     setTimeout(() => setNotification(null), 4000);
 
     // Switch view automatically to the Movements board so they see their card added inside the pipeline
-    setActiveSubTab('movements');
+    // (usuário comum na Gestão de Mudança permanece em Formulários)
+    if (!(activeModule === 'mudanca' && !isSgiAdmin)) {
+      setActiveSubTab('movements');
+    } else {
+      setNotification("Solicitação de mudança enviada com sucesso! A equipe SGI fará a análise e o acompanhamento.");
+      setTimeout(() => setNotification(null), 4000);
+    }
   };
 
   // Interactive Kanban movement: Transition a card's status within the pipeline
   const shiftRecordStatus = (id: string, direction: 'forward' | 'backward') => {
-    const statuses: Array<'Abertura' | 'Planejamento' | 'Avaliação' | 'Execução' | 'Concluído'> = [
-      'Abertura', 'Planejamento', 'Avaliação', 'Execução', 'Concluído'
-    ];
-
     const updated = sgiRecords.map(rec => {
       if (rec.id !== id) return rec;
       
       // Confirm multi-tenant safeguard before allowing alterations
       if (rec.obraId !== activeObraId) return rec;
 
+      const statuses = getPipeline(rec.module);
       const currentIndex = statuses.indexOf(rec.status);
       let nextIndex = currentIndex;
 
@@ -215,14 +354,14 @@ export default function SgiHub({
 
   const getModuleIcon = (mod: string) => {
     switch (mod) {
-      case 'rac': return <AlertTriangle className="h-6 w-6 text-amber-500" />;
-      case 'mudanca': return <RefreshCw className="h-6 w-6 text-cyan-600" />;
-      case 'processo_fluxo': return <GitBranch className="h-6 w-6 text-indigo-500" />;
-      case 'processo_riscos': return <ShieldAlert className="h-6 w-6 text-rose-500" />;
-      case 'processo_oportunidades': return <Compass className="h-6 w-6 text-teal-500" />;
-      case 'processo_indicadores': return <BarChart3 className="h-6 w-6 text-emerald-500" />;
-      case 'processo_acoes': return <CheckSquare className="h-6 w-6 text-purple-500" />;
-      default: return <Layers className="h-6 w-6 text-slate-500" />;
+      case 'rac': return <AlertTriangle className="h-5 w-5 text-amber-500" />;
+      case 'mudanca': return <RefreshCw className="h-5 w-5 text-cyan-600" />;
+      case 'processo_fluxo': return <GitBranch className="h-5 w-5 text-indigo-500" />;
+      case 'processo_riscos': return <ShieldAlert className="h-5 w-5 text-rose-500" />;
+      case 'processo_oportunidades': return <Compass className="h-5 w-5 text-teal-500" />;
+      case 'processo_indicadores': return <BarChart3 className="h-5 w-5 text-emerald-500" />;
+      case 'processo_acoes': return <CheckSquare className="h-5 w-5 text-purple-500" />;
+      default: return <Layers className="h-5 w-5 text-slate-500" />;
     }
   };
 
@@ -232,53 +371,6 @@ export default function SgiHub({
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-8" id="sgi-hub-container">
       
-      {/* ------------------- LOCK & MULTI-TENAUNT SAFETY CONTROLS ------------------- */}
-      <div className="bg-slate-900 text-white rounded-xl shadow-lg border border-slate-800 p-5 flex flex-col md:flex-row items-start md:items-center justify-between gap-4" id="tenant-security-deck">
-        <div className="flex items-center space-x-3.5">
-          <div className="p-2.5 bg-emerald-950 border border-emerald-800 rounded-lg text-emerald-400">
-            {isObraLocked ? <Lock className="h-5 w-5" /> : <Unlock className="h-5 w-5 animate-pulse" />}
-          </div>
-          <div>
-            <div className="flex items-center space-x-2">
-              <span className="text-xs uppercase tracking-wider font-mono text-emerald-400 font-bold">Arquitetura Multi-Tenant de Segurança</span>
-              <span className="bg-emerald-900/40 text-emerald-300 text-[10px] px-2 py-0.5 rounded-full border border-emerald-800">ISO 27001</span>
-            </div>
-            <h3 className="text-sm font-bold text-slate-100 flex items-center mt-1">
-              Escopo de Dados Restrito: <span className="ml-1.5 text-emerald-400 font-black underline uppercase">{currentObraObject?.name || "Filtragem Geral"}</span>
-            </h3>
-            <p className="text-[11px] text-slate-400 mt-0.5">
-              {isObraLocked 
-                ? "Sua conta regular está estritamente limitada ao escopo desta obra. A visualização ou edição de registros externos é vedada pelo kernel."
-                : "Licença corporativa de SGI ativa: Você possui credenciais para auditar e rotacionar entre todas as obras cadastradas."}
-            </p>
-          </div>
-        </div>
-
-        {/* Tenant Switching widget */}
-        <div className="w-full md:w-auto shrink-0 bg-slate-850 border border-slate-800 p-2.5 rounded-lg flex items-center space-x-2">
-          <Building className="h-4 w-4 text-slate-400 shrink-0" />
-          <label className="text-[11px] text-slate-400 font-bold whitespace-nowrap">Obra Ativa:</label>
-          {isObraLocked ? (
-            <div className="bg-slate-900 text-slate-300 px-3 py-1.5 rounded text-xs font-semibold uppercase flex items-center space-x-1 border border-slate-800">
-              <Lock className="h-3 w-3 text-emerald-500" />
-              <span>{currentObraObject?.name}</span>
-            </div>
-          ) : (
-            <select
-              value={activeObraId}
-              onChange={(e) => setActiveObraId(e.target.value)}
-              className="bg-slate-900 text-emerald-300 focus:text-white border border-slate-700 focus:border-emerald-600 rounded text-xs font-bold uppercase p-1.5 cursor-pointer focus:outline-none"
-            >
-              {obras.map(o => (
-                <option key={o.id} value={o.id} className="uppercase bg-slate-900 text-slate-200">
-                  {o.name}
-                </option>
-              ))}
-            </select>
-          )}
-        </div>
-      </div>
-
       {notification && (
         <div className="bg-emerald-50 border border-emerald-200 text-emerald-900 p-4 rounded-lg text-xs font-medium flex items-center space-x-2 animate-fade-in" id="hub-toast">
           <ShieldCheck className="h-4 w-4.5 text-emerald-600" />
@@ -289,23 +381,23 @@ export default function SgiHub({
       {/* ------------------- CARD SELECTION HUB ------------------- */}
       {currentScreen === 'hub' && (
         <div className="space-y-6" id="hub-main-screen">
-          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 border-b border-slate-200 pb-4">
-            <div className="text-left space-y-1">
-              <h1 className="text-2xl font-black text-slate-900 tracking-tight font-sans uppercase">
-                Portal de Sistemas Integrados SGI
+          <div className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-4">
+            <div className="text-left">
+              <h1 className="text-2xl sm:text-[28px] font-extrabold text-slate-900 tracking-tight">
+                Portal SGI
               </h1>
-              <p className="text-slate-500 text-xs">
-                Selecione o módulo de auditoria, conformidade ou mapeamento de processo correspondente para dar andamento às requisições da obra.
+              <p className="text-slate-500 text-sm mt-1">
+                Escolha um módulo para dar andamento às requisições da obra.
               </p>
             </div>
             
             <button
               onClick={() => setIsReportOpen(true)}
-              className="bg-[#1b4324] hover:bg-[#15341c] text-white shrink-0 shadow-xs hover:shadow-md border border-[#1b4324] text-xs font-bold uppercase tracking-wider px-4 py-3 rounded-lg flex items-center justify-center space-x-2 transition-all cursor-pointer"
+              className="bg-white hover:bg-[#1b4324]/[0.04] text-slate-800 shrink-0 shadow-[0_1px_2px_rgba(15,23,42,0.04)] border border-slate-200 hover:border-[#1b4324]/40 text-sm font-semibold px-3.5 py-2 rounded-xl flex items-center justify-center gap-2 transition-all cursor-pointer"
               title="Gerar Relatório Consolidado SGI (PDF)"
               id="btn-trigger-consolidated-report"
             >
-              <Printer className="h-4.5 w-4.5 text-emerald-300" />
+              <Printer className="h-4 w-4 text-[#1b4324]" />
               <span>Gerar PDF Consolidado</span>
             </button>
           </div>
@@ -313,19 +405,19 @@ export default function SgiHub({
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
             {/* Card 1: DASHBOARD (KPIs / Analytical) */}
             <div 
-              className="bg-white border-2 border-[#1b4324]/10 hover:border-[#1b4324] rounded-xl shadow-xs hover:shadow-lg transition-all duration-300 overflow-hidden flex flex-col group cursor-pointer relative"
+              className="bg-white border-2 border-[#1b4324]/10 hover:border-[#1b4324] rounded-2xl shadow-[0_1px_2px_rgba(15,23,42,0.04)] hover:shadow-md hover:-translate-y-1 transition-all duration-300 ease-out overflow-hidden flex flex-col group cursor-pointer relative"
               onClick={() => onSelectTab('dashboard')}
               id="card-dashboard"
             >
-              <div className="absolute top-3 right-3 bg-[#1b4324]/5 text-[#1b4324] text-[9px] uppercase tracking-wider font-extrabold px-2.5 py-0.5 rounded-full border border-[#1b4324]/10">
+              <div className="absolute top-4 right-4 bg-[#1b4324]/[0.07] text-[#1b4324] text-[11px] font-semibold px-2 py-0.5 rounded-full">
                 Indicadores
               </div>
               <div className="p-6 flex-grow space-y-4">
-                <div className="h-12 w-12 bg-emerald-50 rounded-lg flex items-center justify-center text-[#1b4324] group-hover:scale-105 transition-transform">
+                <div className="h-12 w-12 bg-emerald-50 rounded-xl flex items-center justify-center text-[#1b4324] group-hover:scale-105 transition-transform">
                   <BarChart3 className="h-6 w-6" />
                 </div>
                 <div className="space-y-1">
-                  <h3 className="text-base font-black text-slate-900 group-hover:text-[#1b4324] uppercase tracking-tight transition-colors">
+                  <h3 className="text-[17px] font-bold text-slate-900 group-hover:text-[#1b4324] tracking-tight transition-colors">
                     Dashboard SGI
                   </h3>
                   <p className="text-xs text-slate-500 leading-relaxed">
@@ -333,7 +425,7 @@ export default function SgiHub({
                   </p>
                 </div>
               </div>
-              <div className="bg-[#1b4324]/5 px-6 py-3.5 border-t border-slate-100 flex justify-between items-center text-xs font-bold text-[#1b4324] group-hover:bg-[#1b4324] group-hover:text-white transition-all">
+              <div className="bg-[#1b4324]/5 px-6 py-3.5 border-t border-slate-100 flex justify-between items-center text-sm font-semibold text-[#1b4324] group-hover:bg-[#1b4324] group-hover:text-white transition-all">
                 <span>Visualizar Dashboard</span>
                 <ChevronRight className="h-4 w-4 group-hover:translate-x-1 transition-transform" />
               </div>
@@ -341,16 +433,16 @@ export default function SgiHub({
 
             {/* Card 2: Registros (RAC) */}
             <div 
-              className="bg-white border border-slate-200 hover:border-[#1b4324]/50 rounded-xl shadow-xs hover:shadow-lg transition-all duration-300 overflow-hidden flex flex-col group cursor-pointer relative"
+              className="bg-white border-2 border-[#1b4324]/10 hover:border-[#1b4324] rounded-2xl shadow-[0_1px_2px_rgba(15,23,42,0.04)] hover:shadow-md hover:-translate-y-1 transition-all duration-300 ease-out overflow-hidden flex flex-col group cursor-pointer relative"
               onClick={() => onSelectTab('list')}
               id="card-registros"
             >
               <div className="p-6 flex-grow space-y-4">
-                <div className="h-12 w-12 bg-amber-50 rounded-lg flex items-center justify-center text-amber-600 group-hover:scale-105 transition-transform">
+                <div className="h-12 w-12 bg-amber-50 rounded-xl flex items-center justify-center text-amber-600 group-hover:scale-105 transition-transform">
                   <AlertTriangle className="h-6 w-6" />
                 </div>
                 <div className="space-y-1">
-                  <h3 className="text-base font-bold text-slate-900 group-hover:text-[#1b4324] uppercase tracking-tight transition-colors">
+                  <h3 className="text-[17px] font-bold text-slate-900 group-hover:text-[#1b4324] tracking-tight transition-colors">
                     Registros (RAC)
                   </h3>
                   <p className="text-xs text-slate-500 leading-relaxed">
@@ -358,7 +450,7 @@ export default function SgiHub({
                   </p>
                 </div>
               </div>
-              <div className="bg-slate-50 px-6 py-3.5 border-t border-slate-100 flex justify-between items-center text-xs font-bold text-[#1b4324] group-hover:bg-[#1b4324]/5 transition-all">
+              <div className="bg-[#1b4324]/5 px-6 py-3.5 border-t border-slate-100 flex justify-between items-center text-sm font-semibold text-[#1b4324] group-hover:bg-[#1b4324] group-hover:text-white transition-all">
                 <span>Acessar Arquivos RAC</span>
                 <ChevronRight className="h-4 w-4 group-hover:translate-x-1 transition-transform" />
               </div>
@@ -366,7 +458,7 @@ export default function SgiHub({
 
             {/* Card 3: Gestão de Mudança (MOC) */}
             <div 
-              className="bg-white border border-slate-200 hover:border-[#1b4324]/50 rounded-xl shadow-xs hover:shadow-lg transition-all duration-300 overflow-hidden flex flex-col group cursor-pointer"
+              className="bg-white border-2 border-[#1b4324]/10 hover:border-[#1b4324] rounded-2xl shadow-[0_1px_2px_rgba(15,23,42,0.04)] hover:shadow-md hover:-translate-y-1 transition-all duration-300 ease-out overflow-hidden flex flex-col group cursor-pointer"
               onClick={() => {
                 setActiveModule('mudanca');
                 setActiveSubTab('form');
@@ -375,11 +467,11 @@ export default function SgiHub({
               id="card-moc"
             >
               <div className="p-6 flex-grow space-y-4">
-                <div className="h-12 w-12 bg-cyan-50 rounded-lg flex items-center justify-center text-cyan-600 group-hover:scale-105 transition-transform">
+                <div className="h-12 w-12 bg-cyan-50 rounded-xl flex items-center justify-center text-cyan-600 group-hover:scale-105 transition-transform">
                   <RefreshCw className="h-6 w-6" />
                 </div>
                 <div className="space-y-1">
-                  <h3 className="text-base font-bold text-slate-900 group-hover:text-[#1b4324] uppercase tracking-tight transition-colors">
+                  <h3 className="text-[17px] font-bold text-slate-900 group-hover:text-[#1b4324] tracking-tight transition-colors">
                     Gestão de Mudanças (MOC)
                   </h3>
                   <p className="text-xs text-slate-500 leading-relaxed">
@@ -387,7 +479,7 @@ export default function SgiHub({
                   </p>
                 </div>
               </div>
-              <div className="bg-slate-50 px-6 py-3.5 border-t border-slate-100 flex justify-between items-center text-xs font-bold text-[#1b4324] group-hover:bg-[#1b4324]/5 transition-all">
+              <div className="bg-[#1b4324]/5 px-6 py-3.5 border-t border-slate-100 flex justify-between items-center text-sm font-semibold text-[#1b4324] group-hover:bg-[#1b4324] group-hover:text-white transition-all">
                 <span>Acessar Módulo MOC</span>
                 <ChevronRight className="h-4 w-4 group-hover:translate-x-1 transition-transform" />
               </div>
@@ -395,18 +487,18 @@ export default function SgiHub({
 
             {/* Card 4: Mapeamento de Processo */}
             <div 
-              className="bg-white border border-slate-200 hover:border-[#1b4324]/50 rounded-xl shadow-xs hover:shadow-lg transition-all duration-300 overflow-hidden flex flex-col group cursor-pointer relative"
+              className="bg-white border-2 border-[#1b4324]/10 hover:border-[#1b4324] rounded-2xl shadow-[0_1px_2px_rgba(15,23,42,0.04)] hover:shadow-md hover:-translate-y-1 transition-all duration-300 ease-out overflow-hidden flex flex-col group cursor-pointer relative"
               onClick={() => {
                 setCurrentScreen('mapeamento_menu');
               }}
               id="card-mapeamento"
             >
               <div className="p-6 flex-grow space-y-4">
-                <div className="h-12 w-12 bg-emerald-50 rounded-lg flex items-center justify-center text-[#1b4324] group-hover:scale-105 transition-transform">
+                <div className="h-12 w-12 bg-emerald-50 rounded-xl flex items-center justify-center text-[#1b4324] group-hover:scale-105 transition-transform">
                   <Layers className="h-6 w-6" />
                 </div>
                 <div className="space-y-1">
-                  <h3 className="text-base font-bold text-slate-900 group-hover:text-[#1b4324] uppercase tracking-tight transition-colors">
+                  <h3 className="text-[17px] font-bold text-slate-900 group-hover:text-[#1b4324] tracking-tight transition-colors">
                     Mapeamento de Processo
                   </h3>
                   <p className="text-xs text-slate-500 leading-relaxed">
@@ -414,7 +506,7 @@ export default function SgiHub({
                   </p>
                 </div>
               </div>
-              <div className="bg-slate-50 px-6 py-3.5 border-t border-slate-100 flex justify-between items-center text-xs font-bold text-[#1b4324] group-hover:bg-[#1b4324]/5 transition-all">
+              <div className="bg-[#1b4324]/5 px-6 py-3.5 border-t border-slate-100 flex justify-between items-center text-sm font-semibold text-[#1b4324] group-hover:bg-[#1b4324] group-hover:text-white transition-all">
                 <span>Explorar Mapeamentos</span>
                 <ChevronRight className="h-4 w-4 group-hover:translate-x-1 transition-transform" />
               </div>
@@ -426,116 +518,106 @@ export default function SgiHub({
       {/* ------------------- PROCESS MAPPING ACCUMULATOR SUBMENU ------------------- */}
       {currentScreen === 'mapeamento_menu' && (
         <div className="space-y-6" id="mapeamento-aggregator-deck">
-          <div className="flex items-center justify-between border-b border-slate-200 pb-4">
-            <div className="flex items-center space-x-3">
-              <button 
-                onClick={() => setCurrentScreen('hub')}
-                className="p-1.5 hover:bg-slate-100 rounded text-slate-600 hover:text-slate-900 cursor-pointer"
-                title="Voltar ao início"
-              >
-                <ArrowLeft className="h-5 w-5" />
-              </button>
-              <div>
-                <span className="text-[10px] uppercase font-mono tracking-widest text-[#1b4324] font-bold">Agrupador Geral de Sistemas SGI</span>
-                <h1 className="text-xl font-black text-slate-955 tracking-tight mt-0.5">Mapeamento de Processo</h1>
-              </div>
-            </div>
-            <button 
+          <div>
+            <button
               onClick={() => setCurrentScreen('hub')}
-              className="text-xs text-slate-500 hover:text-[#1b4324] font-bold border border-slate-300 hover:border-[#1b4324] px-3.5 py-1.5 rounded-lg transition-all cursor-pointer"
+              className="inline-flex items-center gap-1.5 bg-[#1b4324] hover:bg-[#245a30] text-white text-sm font-semibold pl-2.5 pr-3.5 py-1.5 rounded-xl shadow-sm hover:shadow cursor-pointer transition-all group mb-3"
             >
-              ← Retornar
+              <ArrowLeft className="h-4 w-4 text-white group-hover:-translate-x-0.5 transition-transform" />
+              Voltar
             </button>
+            <h1 className="text-2xl sm:text-[28px] font-extrabold text-slate-900 tracking-tight">Mapeamento de Processo</h1>
+            <p className="text-slate-500 text-sm mt-1">Fluxos, riscos, oportunidades, indicadores e ações de melhoria.</p>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
             {/* 1. Fluxo */}
             <div 
-              className="bg-white border border-slate-200 rounded-lg p-5 hover:border-slate-350 shadow-xs hover:shadow-md cursor-pointer transition-all flex items-start space-x-4 group"
+              className="bg-white border-2 border-[#1b4324]/10 hover:border-[#1b4324] rounded-2xl p-5 shadow-[0_1px_2px_rgba(15,23,42,0.04)] hover:shadow-md hover:-translate-y-1 cursor-pointer transition-all duration-300 ease-out flex items-start space-x-4 group"
               onClick={() => {
                 setActiveModule('processo_fluxo');
                 setActiveSubTab('movements');
                 setCurrentScreen('module');
               }}
             >
-              <div className="p-3 bg-indigo-50 text-indigo-600 rounded-lg shrink-0">
+              <div className="p-3 bg-indigo-50 text-indigo-600 rounded-xl shrink-0">
                 <GitBranch className="h-5 w-5" />
               </div>
               <div className="space-y-1">
-                <h4 className="text-sm font-bold text-slate-800 group-hover:text-[#1b4324] transition-colors">Fluxo de Processos</h4>
-                <p className="text-[11px] text-slate-400">Modelagem e cronologia de passagens operacionais e interfaces entre setores de engenharia.</p>
+                <h4 className="text-[15px] font-bold text-slate-900 group-hover:text-[#1b4324] transition-colors">Fluxo de Processos</h4>
+                <p className="text-xs text-slate-500 leading-relaxed">Modelagem e cronologia de passagens operacionais e interfaces entre setores de engenharia.</p>
               </div>
             </div>
 
             {/* 2. Gestão de Riscos */}
             <div 
-              className="bg-white border border-slate-200 rounded-lg p-5 hover:border-slate-350 shadow-xs hover:shadow-md cursor-pointer transition-all flex items-start space-x-4 group"
+              className="bg-white border-2 border-[#1b4324]/10 hover:border-[#1b4324] rounded-2xl p-5 shadow-[0_1px_2px_rgba(15,23,42,0.04)] hover:shadow-md hover:-translate-y-1 cursor-pointer transition-all duration-300 ease-out flex items-start space-x-4 group"
               onClick={() => {
                 setActiveModule('processo_riscos');
                 setActiveSubTab('form');
                 setCurrentScreen('module');
               }}
             >
-              <div className="p-3 bg-rose-50 text-rose-600 rounded-lg shrink-0">
+              <div className="p-3 bg-rose-50 text-rose-600 rounded-xl shrink-0">
                 <ShieldAlert className="h-5 w-5" />
               </div>
               <div className="space-y-1">
-                <h4 className="text-sm font-bold text-slate-800 group-hover:text-[#1b4324] transition-colors">Gestão de Riscos (SGR)</h4>
-                <p className="text-[11px] text-slate-400">Classificação e matriz de prevenção de falhas de obra (Probabilidade x Severidade).</p>
+                <h4 className="text-[15px] font-bold text-slate-900 group-hover:text-[#1b4324] transition-colors">Gestão de Riscos (SGR)</h4>
+                <p className="text-xs text-slate-500 leading-relaxed">Classificação e matriz de prevenção de falhas de obra (Probabilidade x Severidade).</p>
               </div>
             </div>
 
             {/* 3. Gestão de Oportunidades */}
             <div 
-              className="bg-white border border-slate-200 rounded-lg p-5 hover:border-slate-350 shadow-xs hover:shadow-md cursor-pointer transition-all flex items-start space-x-4 group"
+              className="bg-white border-2 border-[#1b4324]/10 hover:border-[#1b4324] rounded-2xl p-5 shadow-[0_1px_2px_rgba(15,23,42,0.04)] hover:shadow-md hover:-translate-y-1 cursor-pointer transition-all duration-300 ease-out flex items-start space-x-4 group"
               onClick={() => {
                 setActiveModule('processo_oportunidades');
                 setActiveSubTab('movements');
                 setCurrentScreen('module');
               }}
             >
-              <div className="p-3 bg-teal-50 text-teal-600 rounded-lg shrink-0">
+              <div className="p-3 bg-teal-50 text-teal-600 rounded-xl shrink-0">
                 <Compass className="h-5 w-5" />
               </div>
               <div className="space-y-1">
-                <h4 className="text-sm font-bold text-slate-800 group-hover:text-[#1b4324] transition-colors">Gestão de Oportunidades</h4>
-                <p className="text-[11px] text-slate-400">Ideias, melhorias de escopo, sustentabilidade e parcerias para rentabilidade de canteiros.</p>
+                <h4 className="text-[15px] font-bold text-slate-900 group-hover:text-[#1b4324] transition-colors">Gestão de Oportunidades</h4>
+                <p className="text-xs text-slate-500 leading-relaxed">Ideias, melhorias de escopo, sustentabilidade e parcerias para rentabilidade de canteiros.</p>
               </div>
             </div>
 
             {/* 4. Indicadores */}
             <div 
-              className="bg-white border border-slate-200 rounded-lg p-5 hover:border-slate-350 shadow-xs hover:shadow-md cursor-pointer transition-all flex items-start space-x-4 group"
+              className="bg-white border-2 border-[#1b4324]/10 hover:border-[#1b4324] rounded-2xl p-5 shadow-[0_1px_2px_rgba(15,23,42,0.04)] hover:shadow-md hover:-translate-y-1 cursor-pointer transition-all duration-300 ease-out flex items-start space-x-4 group"
               onClick={() => {
                 setActiveModule('processo_indicadores');
                 setActiveSubTab('dashboard');
                 setCurrentScreen('module');
               }}
             >
-              <div className="p-3 bg-emerald-50 text-emerald-600 rounded-lg shrink-0">
+              <div className="p-3 bg-emerald-50 text-emerald-600 rounded-xl shrink-0">
                 <BarChart3 className="h-5 w-5" />
               </div>
               <div className="space-y-1">
-                <h4 className="text-sm font-bold text-slate-800 group-hover:text-[#1b4324] transition-colors">Indicadores (KPIs)</h4>
-                <p className="text-[11px] text-slate-400">Acompanhamento estatístico, limites técnicos, fck de concreto e metas de perda física.</p>
+                <h4 className="text-[15px] font-bold text-slate-900 group-hover:text-[#1b4324] transition-colors">Indicadores (KPIs)</h4>
+                <p className="text-xs text-slate-500 leading-relaxed">Acompanhamento estatístico, limites técnicos, fck de concreto e metas de perda física.</p>
               </div>
             </div>
 
             {/* 5. Ações */}
             <div 
-              className="bg-white border border-slate-200 rounded-lg p-5 hover:border-slate-350 shadow-xs hover:shadow-md cursor-pointer transition-all flex items-start space-x-4 group"
+              className="bg-white border-2 border-[#1b4324]/10 hover:border-[#1b4324] rounded-2xl p-5 shadow-[0_1px_2px_rgba(15,23,42,0.04)] hover:shadow-md hover:-translate-y-1 cursor-pointer transition-all duration-300 ease-out flex items-start space-x-4 group"
               onClick={() => {
                 setActiveModule('processo_acoes');
                 setActiveSubTab('movements');
                 setCurrentScreen('module');
               }}
             >
-              <div className="p-3 bg-purple-50 text-purple-600 rounded-lg shrink-0">
+              <div className="p-3 bg-purple-50 text-purple-600 rounded-xl shrink-0">
                 <CheckSquare className="h-5 w-5" />
               </div>
               <div className="space-y-1">
-                <h4 className="text-sm font-bold text-slate-800 group-hover:text-[#1b4324] transition-colors">Ações de Melhoria</h4>
-                <p className="text-[11px] text-slate-400">Estudos de caso, implantação de sinalização visual e dispositivos de segurança industrial.</p>
+                <h4 className="text-[15px] font-bold text-slate-900 group-hover:text-[#1b4324] transition-colors">Ações de Melhoria</h4>
+                <p className="text-xs text-slate-500 leading-relaxed">Estudos de caso, implantação de sinalização visual e dispositivos de segurança industrial.</p>
               </div>
             </div>
           </div>
@@ -547,36 +629,20 @@ export default function SgiHub({
         <div className="space-y-6" id="sgi-base-module-view">
           
           {/* Header Bar */}
-          <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between border-b border-slate-200 pb-4 gap-3">
-            <div className="flex items-center space-x-3.5">
-              <button 
-                onClick={() => {
-                  // MOC and RAC return to the main Portal selection screen directly; mapeamento sub-modules returned to Process Mapping directory
-                  if (activeModule === 'rac' || activeModule === 'mudanca') {
-                    setCurrentScreen('hub');
-                  } else {
-                    setCurrentScreen('mapeamento_menu');
-                  }
-                  setActiveModule(null);
-                }}
-                className="p-1.5 hover:bg-slate-100 rounded text-slate-600 hover:text-slate-900 cursor-pointer"
-                title="Voltar ao início"
-              >
-                <ArrowLeft className="h-5 w-5" />
-              </button>
-              
-              <div className="flex items-center space-x-2.5">
-                <div className="p-2 bg-slate-100 rounded-lg">
+          <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
+            <div className="flex items-center gap-3">
+              <div className="flex items-center gap-3">
+                <div className="w-11 h-11 flex items-center justify-center bg-[#1b4324]/[0.07] rounded-xl">
                   {getModuleIcon(activeModule)}
                 </div>
                 <div>
                   <div className="flex items-center space-x-2">
-                    <span className="text-[9px] uppercase font-mono tracking-widest text-slate-400 font-black">Sistema Operacional SGI</span>
+                    <span className="text-xs font-semibold text-slate-400">Portal SGI</span>
                     {activeModule === 'rac' && (
-                      <span className="bg-amber-100 text-amber-900 border border-amber-200 text-[8.5px] font-black uppercase px-2 rounded-full px-1.5 py-0.5">Integrado</span>
+                      <span className="bg-amber-50 text-amber-700 ring-1 ring-amber-200 text-[10px] font-semibold rounded-full px-1.5 py-px">Integrado</span>
                     )}
                   </div>
-                  <h1 className="text-xl font-black text-slate-900 tracking-tight leading-none mt-1">
+                  <h1 className="text-2xl font-extrabold text-slate-900 tracking-tight leading-tight">
                     {getModuleTitle()}
                   </h1>
                 </div>
@@ -585,10 +651,26 @@ export default function SgiHub({
 
             {/* Header action buttons */}
             <div className="flex flex-wrap items-center gap-2">
+              {/* Seletor de obra (apenas perfis com acesso a todas as obras) */}
+              {!isObraLocked && (
+                <label className="flex items-center gap-1.5 bg-white border border-slate-200 hover:border-[#1b4324]/40 rounded-xl pl-3 pr-1 py-1 text-sm shadow-[0_1px_2px_rgba(15,23,42,0.04)] transition-colors" title="Obra cujos registros estão sendo exibidos">
+                  <Building className="h-3.5 w-3.5 text-[#1b4324] shrink-0" />
+                  <span className="text-xs font-semibold text-slate-500 whitespace-nowrap">Obra</span>
+                  <select
+                    value={activeObraId}
+                    onChange={(e) => setActiveObraId(e.target.value)}
+                    className="bg-transparent font-semibold text-slate-800 py-1 pr-1 cursor-pointer focus:outline-none"
+                  >
+                    {obras.map(o => (
+                      <option key={o.id} value={o.id}>{o.name}</option>
+                    ))}
+                  </select>
+                </label>
+              )}
               {activeModule === 'rac' && (
                 <button
                   onClick={() => onSelectTab('dashboard')}
-                  className="bg-amber-600 hover:bg-amber-700 text-white font-bold text-xs px-3.5 py-2 rounded-lg flex items-center space-x-1.5 cursor-pointer shadow-xs border border-amber-600 transition-all"
+                  className="bg-[#1b4324] hover:bg-[#245a30] text-white font-semibold text-sm px-3.5 py-2 rounded-xl flex items-center gap-1.5 cursor-pointer shadow-sm transition-all"
                   title="Abrir o Dashboard analítico do SGI"
                 >
                   <BarChart3 className="h-4 w-4" />
@@ -604,54 +686,92 @@ export default function SgiHub({
                   }
                   setActiveModule(null);
                 }}
-                className="bg-white hover:bg-slate-100 text-slate-600 hover:text-slate-900 border border-slate-300 hover:border-slate-400 font-bold text-xs px-3.5 py-2 rounded-lg cursor-pointer transition-all"
+                className="inline-flex items-center gap-1.5 bg-[#1b4324] hover:bg-[#245a30] text-white text-sm font-semibold pl-2.5 pr-3.5 py-1.5 rounded-xl shadow-sm hover:shadow cursor-pointer transition-all group"
               >
-                Voltar ao Portal
+                <ArrowLeft className="h-4 w-4 text-white group-hover:-translate-x-0.5 transition-transform" />
+                Voltar
               </button>
             </div>
           </div>
 
           {/* SGI SUB-TAB NAVIGATION ARCHITECTURE (THE THREE CONCEPTS) */}
-          <div className="border-b border-slate-200 flex space-x-1 bg-white p-1 rounded-lg border max-w-md" id="subtab-deck">
+          {restrictToForm ? (
+            /* Usuário comum na Gestão de Mudança: sem abas, apenas o título do formulário */
+            <h2 className="text-lg font-bold text-slate-900 tracking-tight" id="subtab-title-form-only">
+              Formulário de Gestão de Mudança
+            </h2>
+          ) : (
+          <div className="flex gap-1 bg-slate-100 p-1 rounded-xl max-w-md" id="subtab-deck">
             <button
               onClick={() => setActiveSubTab('form')}
-              className={`flex-1 text-center py-2 text-xs font-bold uppercase tracking-wider rounded-md transition-all cursor-pointer ${
-                activeSubTab === 'form'
-                  ? 'bg-[#1b4324] text-white'
-                  : 'text-slate-500 hover:text-slate-800 hover:bg-slate-50'
+              className={`flex-1 text-center py-2 text-sm font-semibold rounded-lg transition-all cursor-pointer ${
+                currentSubTab === 'form'
+                  ? 'bg-white text-[#1b4324] shadow-sm'
+                  : 'text-slate-500 hover:text-slate-800'
               }`}
             >
-              1. Formulários
+              Formulários
             </button>
+            {!restrictToForm && (<>
             <button
               onClick={() => setActiveSubTab('movements')}
-              className={`flex-1 text-center py-2 text-xs font-bold uppercase tracking-wider rounded-md transition-all cursor-pointer ${
-                activeSubTab === 'movements'
-                  ? 'bg-[#1b4324] text-white'
-                  : 'text-slate-500 hover:text-slate-800 hover:bg-slate-50'
+              className={`flex-1 text-center py-2 text-sm font-semibold rounded-lg transition-all cursor-pointer ${
+                currentSubTab === 'movements'
+                  ? 'bg-white text-[#1b4324] shadow-sm'
+                  : 'text-slate-500 hover:text-slate-800'
               }`}
             >
-              2. Movimentações
+              Movimentações
             </button>
             <button
               onClick={() => setActiveSubTab('dashboard')}
-              className={`flex-1 text-center py-2 text-xs font-bold uppercase tracking-wider rounded-md transition-all cursor-pointer ${
-                activeSubTab === 'dashboard'
-                  ? 'bg-[#1b4324] text-white'
-                  : 'text-slate-500 hover:text-slate-800 hover:bg-slate-50'
+              className={`flex-1 text-center py-2 text-sm font-semibold rounded-lg transition-all cursor-pointer ${
+                currentSubTab === 'dashboard'
+                  ? 'bg-white text-[#1b4324] shadow-sm'
+                  : 'text-slate-500 hover:text-slate-800'
               }`}
             >
-              3. Indicadores
+              Indicadores
             </button>
+            </>)}
           </div>
+          )}
+
+          {/* ------------------- AREA 1 (MOC): FORMULÁRIO FORM.92 ------------------- */}
+          {currentSubTab === 'form' && activeModule === 'mudanca' && (
+            <div className="animate-fade-in" id="view-section-form-moc">
+              {editingMoc && (
+                <div className="mb-4 bg-sky-50 ring-1 ring-sky-200 text-sky-900 rounded-xl px-4 py-2.5 text-sm">
+                  Editando a mudança <strong>#{editingMoc.id}</strong> — {editingMoc.title}
+                </div>
+              )}
+              <React.Fragment key={editingMoc ? editingMoc.id : `novo-${mocFormKey}`}>
+              <MocForm
+                initialData={mocInitialData(editingMoc)}
+                isSgiAdmin={isSgiAdmin}
+                isEditing={!!editingMoc}
+                currentUserName={currentUser.name}
+                onSubmit={handleMocSubmit}
+                onCancel={() => {
+                  if (editingMoc) {
+                    setEditingMocId(null);
+                    setActiveSubTab('movements');
+                  } else {
+                    setMocFormKey(k => k + 1);
+                  }
+                }}
+              />
+              </React.Fragment>
+            </div>
+          )}
 
           {/* ------------------- AREA 1: FORMULÁRIOS DE INPUT ------------------- */}
-          {activeSubTab === 'form' && (
-            <div className="bg-white border border-slate-200 rounded-xl p-6 shadow-xs space-y-6 animate-fade-in" id="view-section-form">
+          {currentSubTab === 'form' && activeModule !== 'mudanca' && (
+            <div className="bg-white border border-slate-200/80 rounded-2xl p-6 shadow-[0_1px_2px_rgba(15,23,42,0.04)] space-y-6 animate-fade-in" id="view-section-form">
               <div className="text-left border-b border-slate-150 pb-3 flex justify-between items-start">
                 <div>
-                  <h3 className="text-sm font-black text-slate-900 uppercase">Área de Formulários (Input)</h3>
-                  <p className="text-slate-500 text-[11px]">Insira novas requisições. O formulário abaixo detecta e insere automaticamente no banco exclusivo da obra de homologação filtrada.</p>
+                  <h3 className="text-[15px] font-bold text-slate-900">Novo registro</h3>
+                  <p className="text-slate-500 text-xs mt-0.5">O registro é salvo automaticamente na obra selecionada.</p>
                 </div>
                 <span className="bg-[#1b4324]/5 text-[#1b4324] text-[10px] font-black uppercase px-2.5 py-1 rounded border border-[#1b4324]/20">
                   Tenant: {activeObraId}
@@ -661,7 +781,7 @@ export default function SgiHub({
               <form onSubmit={handleFormSubmit} className="grid grid-cols-1 md:grid-cols-12 gap-5">
                 
                 {/* Fixed read-only field identifying active tenant - Multi-tenant security illustration */}
-                <div className="md:col-span-4 bg-slate-50 p-3 rounded-lg border border-slate-200">
+                <div className="md:col-span-4 bg-slate-50 p-3 rounded-xl border border-slate-200">
                   <span className="text-[10px] uppercase font-bold text-slate-400 block mb-1">Canteiro de Obras (Bloqueado)</span>
                   <div className="flex items-center space-x-1.5 font-bold text-slate-800 text-xs">
                     <Lock className="w-3.5 h-3.5 text-emerald-600" />
@@ -672,37 +792,37 @@ export default function SgiHub({
 
                 {/* Responsible */}
                 <div className="md:col-span-8 flex flex-col">
-                  <label className="text-[11px] font-bold text-slate-600 uppercase mb-1">Responsável pela Requisição *</label>
+                  <label className="text-xs font-semibold text-slate-600 mb-1.5">Responsável pela Requisição *</label>
                   <input
                     type="text"
                     required
                     value={formData.responsible}
                     onChange={(e) => setFormData({...formData, responsible: e.target.value})}
                     placeholder="Ex: Engenheiro Residente / Supervisor SGI"
-                    className="border border-slate-250 focus:border-[#1b4324] rounded-lg p-2.5 text-xs focus:ring-1 focus:ring-[#1b4324] focus:outline-none"
+                    className="border border-slate-200 bg-slate-50 focus:bg-white focus:border-[#1b4324]/50 rounded-xl px-3 py-2.5 text-sm focus:ring-2 focus:ring-[#1b4324]/20 focus:outline-none transition-all"
                   />
                 </div>
 
                 {/* Title */}
                 <div className="md:col-span-8 flex flex-col">
-                  <label className="text-[11px] font-bold text-slate-600 uppercase mb-1">Título da Ocorrência/Mudança *</label>
+                  <label className="text-xs font-semibold text-slate-600 mb-1.5">Título da Ocorrência/Mudança *</label>
                   <input
                     type="text"
                     required
                     value={formData.title}
                     onChange={(e) => setFormData({...formData, title: e.target.value})}
                     placeholder="Escreva um título breve descritivo"
-                    className="border border-slate-250 focus:border-[#1b4324] rounded-lg p-2.5 text-xs focus:ring-1 focus:ring-[#1b4324] focus:outline-none"
+                    className="border border-slate-200 bg-slate-50 focus:bg-white focus:border-[#1b4324]/50 rounded-xl px-3 py-2.5 text-sm focus:ring-2 focus:ring-[#1b4324]/20 focus:outline-none transition-all"
                   />
                 </div>
 
                 {/* Severity/Priority level */}
                 <div className="md:col-span-4 flex flex-col">
-                  <label className="text-[11px] font-bold text-slate-600 uppercase mb-1">Impacto / Criticidade</label>
+                  <label className="text-xs font-semibold text-slate-600 mb-1.5">Impacto / Criticidade</label>
                   <select
                     value={formData.priority}
                     onChange={(e) => setFormData({...formData, priority: e.target.value as any})}
-                    className="border border-slate-250 focus:border-[#1b4324] rounded-lg p-2.5 text-xs focus:ring-1 focus:ring-[#1b4324] focus:outline-none"
+                    className="border border-slate-200 bg-slate-50 focus:bg-white focus:border-[#1b4324]/50 rounded-xl px-3 py-2.5 text-sm focus:ring-2 focus:ring-[#1b4324]/20 focus:outline-none transition-all"
                   >
                     <option value="Baixa">Baixo impacto</option>
                     <option value="Média">Médio impacto</option>
@@ -713,13 +833,13 @@ export default function SgiHub({
 
                 {/* Section of work */}
                 <div className="md:col-span-6 flex flex-col">
-                  <label className="text-[11px] font-bold text-slate-600 uppercase mb-1">Área de Impacto / Setor</label>
+                  <label className="text-xs font-semibold text-slate-600 mb-1.5">Área de Impacto / Setor</label>
                   <input
                     type="text"
                     value={formData.impactArea}
                     onChange={(e) => setFormData({...formData, impactArea: e.target.value})}
                     placeholder="Ex: Armação / Laboratório / Central de Gesso"
-                    className="border border-slate-250 focus:border-[#1b4324] rounded-lg p-2.5 text-xs focus:ring-1 focus:ring-[#1b4324] focus:outline-none"
+                    className="border border-slate-200 bg-slate-50 focus:bg-white focus:border-[#1b4324]/50 rounded-xl px-3 py-2.5 text-sm focus:ring-2 focus:ring-[#1b4324]/20 focus:outline-none transition-all"
                   />
                 </div>
 
@@ -727,47 +847,47 @@ export default function SgiHub({
                 {activeModule === 'processo_indicadores' ? (
                   <>
                     <div className="md:col-span-3 flex flex-col">
-                      <label className="text-[11px] font-bold text-slate-600 uppercase mb-1">Meta Tolerável (Target)</label>
+                      <label className="text-xs font-semibold text-slate-600 mb-1.5">Meta Tolerável (Target)</label>
                       <input
                         type="text"
                         value={formData.targetValue}
                         onChange={(e) => setFormData({...formData, targetValue: e.target.value})}
                         placeholder="Ex: ≤ 5.0%"
-                        className="border border-slate-250 focus:border-[#1b4324] rounded-lg p-2.5 text-xs focus:ring-1 focus:ring-[#1b4324] focus:outline-none"
+                        className="border border-slate-200 bg-slate-50 focus:bg-white focus:border-[#1b4324]/50 rounded-xl px-3 py-2.5 text-sm focus:ring-2 focus:ring-[#1b4324]/20 focus:outline-none transition-all"
                       />
                     </div>
                     <div className="md:col-span-3 flex flex-col">
-                      <label className="text-[11px] font-bold text-slate-600 uppercase mb-1">Valor Atualizado (Realizado)</label>
+                      <label className="text-xs font-semibold text-slate-600 mb-1.5">Valor Atualizado (Realizado)</label>
                       <input
                         type="text"
                         value={formData.currentValue}
                         onChange={(e) => setFormData({...formData, currentValue: e.target.value})}
                         placeholder="Ex: 4.8%"
-                        className="border border-slate-250 focus:border-[#1b4324] rounded-lg p-2.5 text-xs focus:ring-1 focus:ring-[#1b4324] focus:outline-none"
+                        className="border border-slate-200 bg-slate-50 focus:bg-white focus:border-[#1b4324]/50 rounded-xl px-3 py-2.5 text-sm focus:ring-2 focus:ring-[#1b4324]/20 focus:outline-none transition-all"
                       />
                     </div>
                   </>
                 ) : (
                   <div className="md:col-span-6 flex flex-col">
-                    <label className="text-[11px] font-bold text-slate-600 uppercase mb-1">Data Prevista da Implantação</label>
+                    <label className="text-xs font-semibold text-slate-600 mb-1.5">Data Prevista da Implantação</label>
                     <input
                       type="date"
                       defaultValue={new Date().toISOString().split('T')[0]}
-                      className="border border-slate-250 focus:border-[#1b4324] rounded-lg p-2.5 text-xs focus:ring-1 focus:ring-[#1b4324] focus:outline-none"
+                      className="border border-slate-200 bg-slate-50 focus:bg-white focus:border-[#1b4324]/50 rounded-xl px-3 py-2.5 text-sm focus:ring-2 focus:ring-[#1b4324]/20 focus:outline-none transition-all"
                     />
                   </div>
                 )}
 
                 {/* Description */}
                 <div className="md:col-span-12 flex flex-col">
-                  <label className="text-[11px] font-bold text-slate-600 uppercase mb-1">Descrição Detalhada do Registro *</label>
+                  <label className="text-xs font-semibold text-slate-600 mb-1.5">Descrição Detalhada do Registro *</label>
                   <textarea
                     rows={4}
                     required
                     value={formData.description}
                     onChange={(e) => setFormData({...formData, description: e.target.value})}
                     placeholder="Especifique com clareza o escopo, as justificativas técnicas e os riscos de integridade avaliados."
-                    className="border border-slate-250 focus:border-[#1b4324] rounded-lg p-2.5 text-xs focus:ring-1 focus:ring-[#1b4324] focus:outline-none font-sans leading-relaxed"
+                    className="border border-slate-200 bg-slate-50 focus:bg-white focus:border-[#1b4324]/50 rounded-xl px-3 py-2.5 text-sm focus:ring-2 focus:ring-[#1b4324]/20 focus:outline-none transition-all font-sans leading-relaxed"
                   ></textarea>
                 </div>
 
@@ -776,13 +896,13 @@ export default function SgiHub({
                   <button
                     type="button"
                     onClick={resetForm}
-                    className="px-4 py-2 text-xs font-semibold text-slate-500 hover:text-slate-800 bg-slate-100 hover:bg-slate-150 rounded-lg cursor-pointer transition-all"
+                    className="px-4 py-2 text-sm font-semibold text-slate-600 hover:text-slate-900 bg-white border border-slate-200 hover:border-slate-300 rounded-xl cursor-pointer transition-all"
                   >
                     Recomeçar
                   </button>
                   <button
                     type="submit"
-                    className="px-5 py-2 text-xs font-bold text-white bg-[#1b4324] hover:bg-[#15341c] rounded-lg shadow-sm cursor-pointer transition-all flex items-center space-x-1"
+                    className="px-4 py-2 text-sm font-semibold text-white bg-[#1b4324] hover:bg-[#245a30] rounded-xl shadow-sm hover:shadow cursor-pointer transition-all flex items-center gap-1.5"
                   >
                     <Plus className="w-3.5 h-3.5 shrink-0" />
                     <span>Cadastrar Registro de {getModuleTitle()}</span>
@@ -793,22 +913,21 @@ export default function SgiHub({
           )}
 
           {/* ------------------- AREA 2: MOVIMENTAÇÕES (KANBAN BOARD PIPELINE) ------------------- */}
-          {activeSubTab === 'movements' && (
+          {currentSubTab === 'movements' && (
             <div className="space-y-6 animate-fade-in" id="view-section-movements">
-              <div className="bg-white border border-slate-200 rounded-xl p-5 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2.5 shadow-xs">
+              <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2.5">
                 <div className="text-left">
-                  <h3 className="text-sm font-black text-slate-900 uppercase">Área de Movimentações</h3>
-                  <p className="text-slate-500 text-[11px]">Gerenciamento horizontal de esteira de progresso técnico restrito à obra atrelada.</p>
+                  <h3 className="text-[15px] font-bold text-slate-900">Movimentações</h3>
+                  <p className="text-slate-500 text-xs mt-0.5">Acompanhe e avance cada registro pelas etapas.</p>
                 </div>
-                <div className="text-xs bg-indigo-50 text-indigo-900 font-semibold px-2.5 py-1.5 rounded-lg border border-indigo-200 flex items-center space-x-1.5">
-                  <ShieldCheck className="w-4 h-4 text-indigo-700 shrink-0" />
-                  <span>Isolamento Ativo: <strong>{filteredRecords.length}</strong> itens auditados</span>
-                </div>
+                <span className="rounded-full bg-slate-100 text-slate-600 text-xs font-semibold px-2.5 py-1 tabular-nums">
+                  {filteredRecords.length} registro{filteredRecords.length === 1 ? '' : 's'}
+                </span>
               </div>
 
               {filteredRecords.length === 0 ? (
-                <div className="bg-white border border-slate-250 rounded-xl p-12 text-center max-w-lg mx-auto space-y-4 shadow-xs">
-                  <div className="h-12 w-12 bg-slate-50 text-slate-400 rounded-full flex items-center justify-center mx-auto border border-slate-150">
+                <div className="bg-white border border-slate-200/80 rounded-2xl p-12 text-center max-w-lg mx-auto space-y-4 shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
+                  <div className="h-12 w-12 bg-[#1b4324]/[0.07] text-[#1b4324]/60 rounded-2xl flex items-center justify-center mx-auto">
                     <Sliders className="h-5 w-5" />
                   </div>
                   <div>
@@ -819,37 +938,39 @@ export default function SgiHub({
                   </div>
                   <button
                     onClick={() => setActiveSubTab('form')}
-                    className="bg-[#1b4324] hover:bg-[#15341c] text-white px-4 py-2 rounded-lg text-xs font-bold cursor-pointer transition-all"
+                    className="bg-[#1b4324] hover:bg-[#245a30] text-white px-4 py-2 rounded-xl text-sm font-semibold shadow-sm cursor-pointer transition-all"
                   >
-                    + Criar Novo Registro
+                    + Criar novo registro
                   </button>
                 </div>
               ) : (
                 /* Kanban pipeline mapping: Abertura -> Planejamento -> Avaliação -> Execução -> Concluído */
-                <div className="grid grid-cols-1 md:grid-cols-5 gap-4 overflow-x-auto pb-4 list-none" id="kanban-scroller">
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-3 pb-4 list-none" id="kanban-scroller">
                   
-                  {(['Abertura', 'Planejamento', 'Avaliação', 'Execução', 'Concluído'] as const).map(columnStatus => {
+                  {pipeline.map((columnStatus, colIndex) => {
                     const columnItems = filteredRecords.filter(item => item.status === columnStatus);
                     
                     // Column header aesthetic backgrounds
-                    const getColHeaderStyle = (col: string) => {
-                      switch (col) {
-                        case 'Abertura': return 'border-t-2 border-t-slate-400 bg-slate-50 text-slate-800';
-                        case 'Planejamento': return 'border-t-2 border-t-amber-400 bg-amber-50/40 text-amber-900';
-                        case 'Avaliação': return 'border-t-2 border-t-sky-400 bg-sky-50/40 text-sky-900';
-                        case 'Execução': return 'border-t-2 border-t-purple-400 bg-purple-50/40 text-purple-900';
-                        case 'Concluído': return 'border-t-2 border-t-emerald-500 bg-emerald-50/40 text-emerald-950';
-                        default: return 'bg-slate-50';
-                      }
-                    };
+                    const getColHeaderStyle = (idx: number) => [
+                      'bg-slate-400',
+                      'bg-amber-400',
+                      'bg-sky-500',
+                      'bg-violet-500',
+                      'bg-emerald-600'
+                    ][idx] || 'bg-slate-400';
+                    const isFirstCol = colIndex === 0;
+                    const isLastCol = colIndex === pipeline.length - 1;
 
                     return (
-                      <div key={columnStatus} className="bg-slate-100 p-3 rounded-lg min-h-[380px] flex flex-col space-y-3 shrink-0 min-w-[210px]" id={`kanban-col-${columnStatus.toLowerCase()}`}>
+                      <div key={columnStatus} className="bg-slate-100/70 border border-slate-200/60 p-2.5 rounded-2xl min-h-[380px] flex flex-col space-y-3 min-w-0" id={`kanban-col-${colIndex}`}>
                         
                         {/* Title of Column */}
-                        <div className={`p-2 rounded font-bold text-xs flex justify-between items-center ${getColHeaderStyle(columnStatus)}`}>
-                          <span>{columnStatus}</span>
-                          <span className="bg-white/75 text-[10px] px-2 py-0.5 rounded-full inline-block text-center shadow-xs">
+                        <div className="px-1.5 pt-1 font-semibold text-[13px] text-slate-800 flex justify-between items-center gap-2">
+                          <span className="flex items-center gap-2 min-w-0">
+                            <span className={`w-2 h-2 rounded-full shrink-0 ${getColHeaderStyle(colIndex)}`} />
+                            <span className="truncate">{columnStatus}</span>
+                          </span>
+                          <span className="bg-white text-slate-600 text-[11px] font-bold px-2 py-0.5 rounded-full inline-block text-center tabular-nums ring-1 ring-slate-200">
                             {columnItems.length}
                           </span>
                         </div>
@@ -857,16 +978,16 @@ export default function SgiHub({
                         {/* Column bodies containing the record cards */}
                         <div className="space-y-3 flex-grow overflow-y-auto max-h-[500px]">
                           {columnItems.map(item => (
-                            <div key={item.id} className="bg-white border border-slate-200 p-3 rounded-md shadow-xs space-y-3.5 hover:shadow-xs transition-shadow relative">
+                            <div key={item.id} className="bg-white border border-slate-200/80 p-3 rounded-xl shadow-[0_1px_2px_rgba(15,23,42,0.04)] space-y-3 hover:shadow-md hover:border-[#1b4324]/30 hover:-translate-y-0.5 transition-all duration-300 ease-out relative">
                               
                               {/* Header info / Priority Indicator */}
-                              <div className="flex justify-between items-center text-[9px] font-bold">
-                                <span className="text-slate-400">#{item.id}</span>
+                              <div className="flex justify-between items-center text-[10px] font-semibold">
+                                <span className="font-mono font-bold text-[#1b4324] bg-[#1b4324]/[0.07] px-1.5 py-0.5 rounded-md">#{item.id}</span>
                                 {item.priority && (
-                                  <span className={`px-1.5 py-0.5 rounded uppercase ${
-                                    item.priority === 'Crítica' ? 'bg-red-100 text-red-800' :
-                                    item.priority === 'Alta' ? 'bg-amber-100 text-amber-800' :
-                                    item.priority === 'Baixa' ? 'bg-slate-100 text-slate-600' : 'bg-blue-105 bg-blue-50 text-blue-800'
+                                  <span className={`px-1.5 py-0.5 rounded-full ${
+                                    item.priority === 'Crítica' ? 'bg-rose-50 text-rose-700 ring-1 ring-rose-200' :
+                                    item.priority === 'Alta' ? 'bg-amber-50 text-amber-700 ring-1 ring-amber-200' :
+                                    item.priority === 'Baixa' ? 'bg-slate-100 text-slate-600' : 'bg-sky-50 text-sky-700 ring-1 ring-sky-200'
                                   }`}>
                                     {item.priority}
                                   </span>
@@ -875,20 +996,20 @@ export default function SgiHub({
 
                               {/* Title / Desc */}
                               <div>
-                                <h4 className="text-xs font-bold text-slate-800 leading-snug line-clamp-2">{item.title}</h4>
-                                <p className="text-[10px] text-slate-400 mt-1 line-clamp-3 leading-relaxed">{item.description}</p>
+                                <h4 className="text-[13px] font-semibold text-slate-900 leading-snug line-clamp-2">{item.title}</h4>
+                                <p className="text-[11px] text-slate-500 mt-1 line-clamp-2 leading-relaxed">{item.description}</p>
                               </div>
 
                               {/* Target / Current Values display for Indicators */}
                               {item.targetValue && (
-                                <div className="bg-slate-50 p-2 rounded text-[10px] grid grid-cols-2 gap-1 font-mono border border-slate-150">
+                                <div className="bg-slate-50 p-2 rounded-lg text-[11px] grid grid-cols-2 gap-1 tabular-nums">
                                   <div>
                                     <span className="text-slate-400 uppercase block text-[8px]">Meta</span>
                                     <span className="font-bold text-slate-700">{item.targetValue}</span>
                                   </div>
                                   <div>
                                     <span className="text-slate-400 uppercase block text-[8px]">Realizado</span>
-                                    <span className={`font-bold ${item.status === 'Concluído' ? 'text-emerald-600' : 'text-slate-700'}`}>
+                                    <span className={`font-bold ${isDoneStatus(item.status) ? 'text-emerald-600' : 'text-slate-700'}`}>
                                       {item.currentValue || '---'}
                                     </span>
                                   </div>
@@ -896,32 +1017,45 @@ export default function SgiHub({
                               )}
 
                               {/* Responsible & Date footer */}
-                              <div className="text-[9.5px] border-t border-slate-100 pt-2 flex flex-col space-y-0.5 font-medium text-slate-500">
-                                <span className="text-slate-600 font-bold">👤 {item.responsible}</span>
-                                <span>📅 {item.date}</span>
+                              <div className="text-[11px] flex items-center gap-2 text-slate-500 min-w-0">
+                                <span className="w-6 h-6 rounded-full bg-[#1b4324]/10 text-[#1b4324] text-[9px] font-black flex items-center justify-center shrink-0">
+                                  {(item.responsible || '?').split(/\s+/).filter(Boolean).slice(0, 2).map(p => p[0]?.toUpperCase()).join('')}
+                                </span>
+                                <span className="truncate font-medium text-slate-600">{item.responsible}</span>
+                                <span className="ml-auto shrink-0 tabular-nums">{item.date}</span>
                               </div>
 
                               {/* INTACT SECURITY KEY WARNING */}
                               <span className="hidden">Obra Owner ID: {item.obraId}</span>
 
                               {/* Status shifting Buttons for pipeline simulation */}
-                              <div className="flex items-center justify-between border-t border-slate-100 pt-2 gap-1.5">
+                              <div className="flex flex-wrap items-center justify-between border-t border-slate-100 pt-2 gap-1">
                                 <button 
                                   onClick={() => deleteRecord(item.id)}
-                                  className="text-[9.5px] text-rose-500 hover:text-rose-700 hover:bg-rose-50 px-1.5 py-0.5 rounded cursor-pointer transition-colors"
+                                  className="text-[11px] font-medium text-slate-400 hover:text-rose-600 hover:bg-rose-50 px-1.5 py-0.5 rounded-md cursor-pointer transition-colors"
                                   title="Arquivar registro"
                                 >
                                   Arquivar
                                 </button>
+
+                                {item.module === 'mudanca' && (
+                                  <button
+                                    onClick={() => { setEditingMocId(item.id); setActiveSubTab('form'); }}
+                                    className="text-[11px] font-semibold text-[#1b4324] hover:bg-[#1b4324]/[0.07] px-1.5 py-0.5 rounded-md cursor-pointer transition-colors"
+                                    title="Abrir formulário FORM.92"
+                                  >
+                                    Abrir
+                                  </button>
+                                )}
                                 
                                 <div className="flex space-x-1">
                                   <button
                                     onClick={() => shiftRecordStatus(item.id, 'backward')}
-                                    disabled={columnStatus === 'Abertura'}
-                                    className={`px-1.5 py-0.5 border rounded text-xs select-none ${
-                                      columnStatus === 'Abertura' 
-                                        ? 'border-slate-150 text-slate-300 bg-slate-50 cursor-not-allowed' 
-                                        : 'border-slate-200 text-slate-500 hover:bg-slate-100 cursor-pointer'
+                                    disabled={isFirstCol}
+                                    className={`w-6 h-6 flex items-center justify-center border rounded-md text-[10px] select-none transition-colors ${
+                                      isFirstCol
+                                        ? 'border-slate-100 text-slate-300 bg-slate-50 cursor-not-allowed' 
+                                        : 'border-slate-200 text-slate-500 hover:bg-[#1b4324] hover:text-white hover:border-[#1b4324] cursor-pointer'
                                     }`}
                                     title="Mover estágio anterior"
                                   >
@@ -929,11 +1063,11 @@ export default function SgiHub({
                                   </button>
                                   <button
                                     onClick={() => shiftRecordStatus(item.id, 'forward')}
-                                    disabled={columnStatus === 'Concluído'}
-                                    className={`px-1.5 py-0.5 border rounded text-xs select-none ${
-                                      columnStatus === 'Concluído' 
-                                        ? 'border-slate-150 text-slate-300 bg-slate-50 cursor-not-allowed' 
-                                        : 'border-slate-200 text-slate-500 hover:bg-slate-100 cursor-pointer'
+                                    disabled={isLastCol}
+                                    className={`w-6 h-6 flex items-center justify-center border rounded-md text-[10px] select-none transition-colors ${
+                                      isLastCol
+                                        ? 'border-slate-100 text-slate-300 bg-slate-50 cursor-not-allowed' 
+                                        : 'border-slate-200 text-slate-500 hover:bg-[#1b4324] hover:text-white hover:border-[#1b4324] cursor-pointer'
                                     }`}
                                     title="Mapear para próximo estágio"
                                   >
@@ -953,94 +1087,127 @@ export default function SgiHub({
           )}
 
           {/* ------------------- AREA 3: DASHBOARDS (INDICADORES ANALÍTICOS) ------------------- */}
-          {activeSubTab === 'dashboard' && (
+          {currentSubTab === 'dashboard' && (
             <div className="space-y-6 animate-fade-in" id="view-section-dashboard">
               
               {/* Informative top warning highlighting multi-tenant segregation */}
-              <div className="bg-amber-50 border border-amber-200 text-amber-900 rounded-xl p-4 text-xs font-semibold flex items-start space-x-2.5 shadow-xs" id="dashboard-metric-seal">
-                <Info className="h-4.5 w-4.5 text-amber-700 shrink-0 mt-0.5" />
+              <div className="bg-slate-50 border border-slate-200/80 text-slate-700 rounded-2xl px-4 py-3 text-xs font-semibold flex items-start gap-2.5" id="dashboard-metric-seal">
+                <Info className="h-4 w-4 text-slate-400 shrink-0 mt-0.5" />
                 <div className="space-y-0.5">
-                  <span>Segregação de Indicadores SGI:</span>
-                  <p className="font-normal text-slate-600 text-[11px]">Os gráficos e dados analíticos abaixo são recalculados remotamente a cada renderização, protegidos pelo ID de Obra logado <strong>({activeObraId})</strong>. Nenhum indicador da usina ou de outros canteiros se mistura a esta visualização.</p>
+                  <p className="font-normal text-slate-500 text-xs">Indicadores calculados apenas com os registros da obra <strong className="text-slate-700">{currentObraObject?.name || activeObraId}</strong>.</p>
                 </div>
               </div>
 
+              {/* Filtro de período (mês / ano) */}
+              <div className="bg-white border border-slate-200/80 rounded-2xl p-4 shadow-[0_1px_2px_rgba(15,23,42,0.04)] flex flex-col sm:flex-row sm:items-end gap-3" id="dashboard-period-filter">
+                <div className="flex-grow">
+                  <h4 className="text-[15px] font-bold text-slate-900">Período</h4>
+                  <p className="text-xs text-slate-500 mt-0.5">Filtra os registros pela data de cadastro: <strong>{periodLabel}</strong></p>
+                </div>
+                <div className="flex flex-col">
+                  <label className="text-xs font-semibold text-slate-500 mb-1">Mês</label>
+                  <select
+                    value={dashMonth}
+                    onChange={e => setDashMonth(e.target.value)}
+                    className="border border-slate-200 rounded-xl px-3 py-2 text-sm font-medium bg-slate-50 cursor-pointer focus:outline-none focus:ring-2 focus:ring-[#1b4324]/20"
+                  >
+                    <option value="all">Todos</option>
+                    {MONTHS.map((m, i) => (
+                      <option key={m} value={String(i + 1).padStart(2, '0')}>{m}</option>
+                    ))}
+                  </select>
+                </div>
+                <div className="flex flex-col">
+                  <label className="text-xs font-semibold text-slate-500 mb-1">Ano</label>
+                  <select
+                    value={dashYear}
+                    onChange={e => setDashYear(e.target.value)}
+                    className="border border-slate-200 rounded-xl px-3 py-2 text-sm font-medium bg-slate-50 cursor-pointer focus:outline-none focus:ring-2 focus:ring-[#1b4324]/20"
+                  >
+                    <option value="all">Todos</option>
+                    {availableYears.map(y => (
+                      <option key={y} value={y}>{y}</option>
+                    ))}
+                  </select>
+                </div>
+                {(dashMonth !== 'all' || dashYear !== 'all') && (
+                  <button
+                    onClick={() => { setDashMonth('all'); setDashYear('all'); }}
+                    className="text-xs font-semibold text-rose-600 hover:bg-rose-50 rounded-xl px-3 py-2 cursor-pointer transition-colors"
+                  >
+                    Limpar
+                  </button>
+                )}
+              </div>
+
               {/* KPI Keycards - Recalculated dynamically for this obra constraint */}
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-5" id="dashboard-metrics">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4" id="dashboard-metrics">
                 
                 {/* Total logged items */}
-                <div className="bg-white border border-slate-200 rounded-xl p-5 shadow-xs flex items-center space-x-4">
-                  <div className="p-3 bg-slate-150 text-slate-700 rounded-lg">
-                    <Layers className="h-6 w-6" />
+                <div className="bg-white border border-slate-200/80 rounded-2xl p-5 shadow-[0_1px_2px_rgba(15,23,42,0.04)] hover:shadow-md hover:border-[#1b4324]/30 hover:-translate-y-0.5 transition-all duration-300 ease-out flex items-center gap-4">
+                  <div className="w-11 h-11 flex items-center justify-center bg-[#1b4324]/[0.07] text-[#1b4324] rounded-xl shrink-0">
+                    <Layers className="h-5 w-5" />
                   </div>
                   <div>
-                    <span className="text-[10px] text-slate-400 font-bold uppercase block">Total Registrados</span>
-                    <span className="text-2xl font-black text-slate-800 leading-none">
-                      {filteredRecords.length}
+                    <span className="text-xs text-slate-500 font-semibold block">Total registrados</span>
+                    <span className="text-[28px] font-extrabold text-slate-900 leading-tight tracking-tight tabular-nums block">
+                      {dashboardRecords.length}
                     </span>
-                    <span className="text-[9px] text-slate-400 block mt-1">Neste canteiro de obras</span>
+                    <span className="text-[11px] text-slate-500 block">{periodLabel}</span>
                   </div>
                 </div>
 
                 {/* Status resolved/Concluídos */}
-                <div className="bg-white border border-slate-200 rounded-xl p-5 shadow-xs flex items-center space-x-4">
-                  <div className="p-3 bg-emerald-50 text-emerald-600 rounded-lg">
-                    <ShieldCheck className="h-6 w-6 animate-pulse" />
+                <div className="bg-white border border-slate-200/80 rounded-2xl p-5 shadow-[0_1px_2px_rgba(15,23,42,0.04)] hover:shadow-md hover:border-[#1b4324]/30 hover:-translate-y-0.5 transition-all duration-300 ease-out flex items-center gap-4">
+                  <div className="w-11 h-11 flex items-center justify-center bg-emerald-50 text-emerald-700 rounded-xl shrink-0">
+                    <ShieldCheck className="h-5 w-5" />
                   </div>
                   <div>
-                    <span className="text-[10px] text-emerald-600 font-bold uppercase block">Itens Concluídos</span>
-                    <span className="text-2xl font-black text-slate-800 leading-none">
-                      {filteredRecords.filter(r => r.status === 'Concluído').length}
+                    <span className="text-xs text-slate-500 font-semibold block">Itens concluídos</span>
+                    <span className="text-[28px] font-extrabold text-slate-900 leading-tight tracking-tight tabular-nums block">
+                      {dashboardRecords.filter(r => isDoneStatus(r.status)).length}
                     </span>
-                    <span className="text-[9px] text-emerald-600 block mt-1">
-                      {filteredRecords.length > 0 
-                        ? `${Math.round((filteredRecords.filter(r => r.status === 'Concluído').length / filteredRecords.length) * 100)}% de resolutividade` 
+                    <span className="text-[11px] text-slate-500 block">
+                      {dashboardRecords.length > 0 
+                        ? `${Math.round((dashboardRecords.filter(r => isDoneStatus(r.status)).length / dashboardRecords.length) * 100)}% de resolutividade` 
                         : "Nenhum item cadastrado"}
                     </span>
                   </div>
                 </div>
 
                 {/* Highly critical items count */}
-                <div className="bg-white border border-slate-200 rounded-xl p-5 shadow-xs flex items-center space-x-4">
-                  <div className="p-3 bg-red-50 text-red-600 rounded-lg">
-                    <AlertTriangle className="h-6 w-6" />
+                <div className="bg-white border border-slate-200/80 rounded-2xl p-5 shadow-[0_1px_2px_rgba(15,23,42,0.04)] hover:shadow-md hover:border-[#1b4324]/30 hover:-translate-y-0.5 transition-all duration-300 ease-out flex items-center gap-4">
+                  <div className="w-11 h-11 flex items-center justify-center bg-rose-50 text-rose-600 rounded-xl shrink-0">
+                    <AlertTriangle className="h-5 w-5" />
                   </div>
                   <div>
-                    <span className="text-[10px] text-red-600 font-bold uppercase block">Criticidade Crítica / Alta</span>
-                    <span className="text-2xl font-black text-slate-800 leading-none">
-                      {filteredRecords.filter(r => r.priority === 'Crítica' || r.priority === 'Alta').length}
+                    <span className="text-xs text-slate-500 font-semibold block">Criticidade crítica / alta</span>
+                    <span className="text-[28px] font-extrabold text-slate-900 leading-tight tracking-tight tabular-nums block">
+                      {dashboardRecords.filter(r => r.priority === 'Crítica' || r.priority === 'Alta').length}
                     </span>
-                    <span className="text-[9px] text-slate-400 block mt-1">Demandam atenção do gestor</span>
+                    <span className="text-[11px] text-slate-500 block">Demandam atenção do gestor</span>
                   </div>
                 </div>
 
               </div>
 
               {/* Dynamic analytics layout */}
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-6" id="charts-deck">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4" id="charts-deck">
                 
                 {/* Chart 1: Volumetria por Status */}
-                <div className="bg-white border border-slate-200 rounded-xl p-5 shadow-xs space-y-4">
+                <div className="bg-white border border-slate-200/80 rounded-2xl p-5 shadow-[0_1px_2px_rgba(15,23,42,0.04)] space-y-4">
                   <div>
-                    <h4 className="text-xs font-black text-slate-800 uppercase">Proporção por Estágio na Esteira</h4>
-                    <p className="text-[10.5px] text-slate-400">Progresso físico de tarefas cadastradas</p>
+                    <h4 className="text-[15px] font-bold text-slate-900">Proporção por Estágio na Esteira</h4>
+                    <p className="text-xs text-slate-500 mt-0.5">Progresso físico de tarefas cadastradas</p>
                   </div>
 
                   <div className="h-[220px] flex flex-col justify-center space-y-3 pt-2">
-                    {['Abertura', 'Planejamento', 'Avaliação', 'Execução', 'Concluído'].map(col => {
-                      const count = filteredRecords.filter(r => r.status === col).length;
-                      const pct = filteredRecords.length > 0 ? (count / filteredRecords.length) * 100 : 0;
+                    {pipeline.map((col, colIdx) => {
+                      const count = dashboardRecords.filter(r => r.status === col).length;
+                      const pct = dashboardRecords.length > 0 ? (count / dashboardRecords.length) * 100 : 0;
                       
-                      const getThemeColor = (item: string) => {
-                        switch(item) {
-                          case 'Abertura': return 'bg-slate-400';
-                          case 'Planejamento': return 'bg-amber-400';
-                          case 'Avaliação': return 'bg-sky-450 bg-sky-400';
-                          case 'Execução': return 'bg-purple-400';
-                          case 'Concluído': return 'bg-emerald-500';
-                          default: return 'bg-slate-400';
-                        }
-                      };
+                      const getThemeColor = (_item: string) =>
+                        ['bg-slate-400', 'bg-amber-400', 'bg-sky-400', 'bg-purple-400', 'bg-emerald-500'][colIdx] || 'bg-slate-400';
 
                       return (
                         <div key={col} className="space-y-1">
@@ -1064,13 +1231,13 @@ export default function SgiHub({
                 </div>
 
                 {/* Chart 2: Distruição de criticidades de Risco / Impacto */}
-                <div className="bg-white border border-slate-200 rounded-xl p-5 shadow-xs space-y-4">
+                <div className="bg-white border border-slate-200/80 rounded-2xl p-5 shadow-[0_1px_2px_rgba(15,23,42,0.04)] space-y-4">
                   <div>
-                    <h4 className="text-xs font-black text-slate-800 uppercase">Severidade e Priorização</h4>
-                    <p className="text-[10.5px] text-slate-400">Distribuição por nível de risco das requisições</p>
+                    <h4 className="text-[15px] font-bold text-slate-900">Severidade e Priorização</h4>
+                    <p className="text-xs text-slate-500 mt-0.5">Distribuição por nível de risco das requisições</p>
                   </div>
 
-                  {filteredRecords.length === 0 ? (
+                  {dashboardRecords.length === 0 ? (
                     <div className="h-[225px] flex items-center justify-center text-center text-xs text-slate-400">
                       Nenhum item disponível para mapear risco.
                     </div>
@@ -1087,8 +1254,8 @@ export default function SgiHub({
                             d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831"
                           />
                           {(() => {
-                            const criticalCount = filteredRecords.filter(r => r.priority === 'Crítica' || r.priority === 'Alta').length;
-                            const pct = filteredRecords.length > 0 ? (criticalCount / filteredRecords.length) * 100 : 0;
+                            const criticalCount = dashboardRecords.filter(r => r.priority === 'Crítica' || r.priority === 'Alta').length;
+                            const pct = dashboardRecords.length > 0 ? (criticalCount / dashboardRecords.length) * 100 : 0;
                             return (
                               <path
                                 className="text-rose-500"
@@ -1105,7 +1272,7 @@ export default function SgiHub({
                         <div className="text-center">
                           <span className="text-[10px] uppercase font-bold text-slate-400 block">Críticos</span>
                           <span className="text-xl font-black text-rose-600 block leading-none">
-                            {filteredRecords.filter(r => r.priority === 'Crítica' || r.priority === 'Alta').length}
+                            {dashboardRecords.filter(r => r.priority === 'Crítica' || r.priority === 'Alta').length}
                           </span>
                         </div>
                       </div>
@@ -1114,15 +1281,15 @@ export default function SgiHub({
                       <div className="space-y-2.5 text-xs">
                         <div className="flex items-center space-x-2 font-medium">
                           <span className="w-3 h-3 bg-rose-500 rounded-sm"></span>
-                          <span>Crítico/Alto: <strong>{filteredRecords.filter(r => r.priority === 'Crítica' || r.priority === 'Alta').length}</strong> itens</span>
+                          <span>Crítico/Alto: <strong>{dashboardRecords.filter(r => r.priority === 'Crítica' || r.priority === 'Alta').length}</strong> itens</span>
                         </div>
                         <div className="flex items-center space-x-2 font-medium">
                           <span className="w-3 h-3 bg-blue-500 rounded-sm"></span>
-                          <span>Médio: <strong>{filteredRecords.filter(r => r.priority === 'Média').length}</strong> itens</span>
+                          <span>Médio: <strong>{dashboardRecords.filter(r => r.priority === 'Média').length}</strong> itens</span>
                         </div>
                         <div className="flex items-center space-x-2 font-medium">
                           <span className="w-3 h-3 bg-slate-300 rounded-sm"></span>
-                          <span>Baixo: <strong>{filteredRecords.filter(r => r.priority === 'Baixa').length}</strong> itens</span>
+                          <span>Baixo: <strong>{dashboardRecords.filter(r => r.priority === 'Baixa').length}</strong> itens</span>
                         </div>
                       </div>
                     </div>
@@ -1265,7 +1432,7 @@ export default function SgiHub({
                   {/* Print action button */}
                   <button
                     onClick={() => window.print()}
-                    className="bg-[#1b4324] hover:bg-[#15341c] text-white px-4 py-2 rounded-lg text-xs font-bold uppercase tracking-wider flex items-center space-x-1.5 cursor-pointer shadow-xs transition-all"
+                    className="bg-[#1b4324] hover:bg-[#245a30] text-white px-4 py-2 rounded-lg text-xs font-bold uppercase tracking-wider flex items-center space-x-1.5 cursor-pointer shadow-xs transition-all"
                   >
                     <Printer className="h-4 w-4 text-emerald-300" />
                     <span>Imprimir / Salvar PDF</span>
@@ -1290,7 +1457,7 @@ export default function SgiHub({
                   <div className="flex justify-between items-start border-b-2 border-[#1b4324] pb-6">
                     <div className="flex items-center space-x-6">
                       <div className="p-1 bg-white rounded-xl shadow-2xs border border-slate-100">
-                        <img src={logoImg} alt="Grupo ACLF" className="h-28 w-auto object-contain" referrerPolicy="no-referrer" />
+                        <img src={logoImg} alt="Grupo ACLF" className="h-20 w-auto object-contain" referrerPolicy="no-referrer" />
                       </div>
                       <div className="border-l border-slate-200 pl-5 text-left self-center">
                         <h2 className="text-lg font-black text-[#1b4324] uppercase tracking-wider">GRUPO ACLF</h2>
@@ -1384,14 +1551,14 @@ export default function SgiHub({
                           <div className="bg-white p-2 rounded-lg border border-slate-100">
                             <span className="text-xs text-slate-400 font-bold block leading-none">Concluídos</span>
                             <span className="text-lg font-black text-cyan-900 mt-1 block">
-                              {reportMocs.filter(m => m.status === 'Concluído').length}
+                              {reportMocs.filter(m => isDoneStatus(m.status)).length}
                             </span>
                           </div>
                         </div>
                         <div className="flex justify-between items-center text-xs font-semibold px-1">
-                          <span className="text-slate-400">Em Avaliação/Execução:</span>
+                          <span className="text-slate-400">Em andamento:</span>
                           <strong className="text-cyan-800">
-                            {reportMocs.filter(m => m.status !== 'Concluído').length}
+                            {reportMocs.filter(m => !isDoneStatus(m.status)).length}
                           </strong>
                         </div>
                       </div>
@@ -1446,7 +1613,7 @@ export default function SgiHub({
                         {reportRacs.map((rac) => {
                           const itemObraName = obras.find(o => o.id === rac.obraId)?.name || rac.obraName || 'Geral';
                           return (
-                            <div key={rac.id} className="bg-white border border-slate-200 rounded-xl shadow-xs overflow-hidden no-break">
+                            <div key={rac.id} className="bg-white border border-slate-200/80 rounded-2xl shadow-xs overflow-hidden no-break">
                               {/* Sub Header */}
                               <div className="bg-slate-50 px-4 py-2.5 border-b border-slate-200 flex flex-wrap justify-between items-center gap-2 text-[10.5px]">
                                 <span className="font-extrabold text-[#1b4324] uppercase">
@@ -1604,8 +1771,8 @@ export default function SgiHub({
                                   </td>
                                   <td className="px-4 py-3 text-right">
                                     <span className={`px-2.5 py-0.5 rounded text-[9px] font-extrabold uppercase inline-block ${
-                                      moc.status === 'Concluído' ? 'bg-emerald-50 text-emerald-700 border border-emerald-150' :
-                                      moc.status === 'Execução' ? 'bg-cyan-50 text-cyan-700 animate-pulse' :
+                                      isDoneStatus(moc.status) ? 'bg-emerald-50 text-emerald-700 border border-emerald-150' :
+                                      moc.status === 'Em Execução' ? 'bg-cyan-50 text-cyan-700 animate-pulse' :
                                       'bg-amber-50 text-amber-600'
                                     }`}>
                                       {moc.status}

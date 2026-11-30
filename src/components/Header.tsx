@@ -3,14 +3,28 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React from 'react';
-import { Layers, FileText, ClipboardList, Sliders, LogOut, User, Building, Shield, LayoutGrid } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import {
+  Sliders,
+  LogOut,
+  LayoutGrid,
+  BarChart3,
+  SquarePen,
+  AlertTriangle,
+  RefreshCw,
+  Layers,
+  PanelLeft,
+  Menu,
+  X
+} from 'lucide-react';
 import { Usuario } from '../types';
-import logoImg from '../../img/logomarcaSGI.png';
+import logoImg from '../../img/logo_aclf_horizontal_cor.png';
+
+type TabId = 'portal' | 'dashboard' | 'list' | 'maintenance';
 
 interface HeaderProps {
-  activeTab: 'portal' | 'dashboard' | 'list' | 'maintenance';
-  setActiveTab: (tab: 'portal' | 'dashboard' | 'list' | 'maintenance') => void;
+  activeTab: TabId;
+  setActiveTab: (tab: TabId) => void;
   onNewRac: () => void;
   currentUser: Usuario;
   obraName: string;
@@ -18,96 +32,307 @@ interface HeaderProps {
   hasMaintenanceAccess: boolean;
   onLogout: () => void;
   canCreateRac: boolean;
+  activeSgiView?: 'hub' | 'mudanca' | 'mapeamento' | null;
+  onOpenSgi?: (target: 'mudanca' | 'mapeamento') => void;
 }
 
-export default function Header({ 
-  activeTab, 
-  setActiveTab, 
+/**
+ * Menu principal em barra lateral (inspirado na barra do ChatGPT).
+ * - Desktop: aberta (260px) ou recolhida (só ícones, 60px). Alternar: botão no topo ou Ctrl+Shift+S.
+ * - Mobile: barra superior compacta + gaveta lateral.
+ */
+export default function Header({
+  activeTab,
+  setActiveTab,
   onNewRac,
   currentUser,
   obraName,
   profileName,
   hasMaintenanceAccess,
   onLogout,
-  canCreateRac
+  canCreateRac,
+  activeSgiView,
+  onOpenSgi
 }: HeaderProps) {
-  return (
-    <header className="bg-white border-b border-slate-200 sticky top-0 z-40 print:hidden" id="sgi-header">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <div className="flex justify-between h-24 items-center">
-          {/* Logo & Branding */}
-          <div className="flex items-center space-x-4 cursor-pointer" onClick={() => setActiveTab('portal')}>
-            <div className="select-none font-sans py-1">
-              <img src={logoImg} alt="Grupo ACLF" className="h-[60px] md:h-[72px] w-auto object-contain shrink-0 max-w-full" />
-            </div>
-            <div className="border-l border-slate-200 pl-4 hidden sm:block py-1">
-              <span className="font-sans font-black text-sm tracking-wider block leading-none text-slate-800 uppercase">
-                Sistemas SGI
-              </span>
-              <span className="text-[10px] uppercase tracking-widest font-mono text-slate-400 font-bold mt-1.5 block leading-none">
-                Controle de Qualidade
-              </span>
-            </div>
-          </div>
+  const [collapsed, setCollapsed] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('sgi_sidebar_collapsed') === '1';
+    } catch {
+      return false;
+    }
+  });
+  const [mobileOpen, setMobileOpen] = useState(false);
 
-          {/* Navigation */}
-          <nav className="flex space-x-1 sm:space-x-2">
+  useEffect(() => {
+    try {
+      localStorage.setItem('sgi_sidebar_collapsed', collapsed ? '1' : '0');
+    } catch {
+      /* ignore */
+    }
+  }, [collapsed]);
+
+  // Atalho Ctrl+Shift+S para alternar a barra
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === 's') {
+        e.preventDefault();
+        setCollapsed(c => !c);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+
+  const navigate = (tab: TabId) => {
+    setActiveTab(tab);
+    setMobileOpen(false);
+  };
+
+  const initials = currentUser.name
+    .replace(/\(.*?\)/g, '')
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map(p => p[0]?.toUpperCase())
+    .join('');
+
+  // ---------- Peças ----------
+  /** Dica em pílula escura, exibida ao lado do item no modo recolhido */
+  const Tooltip = ({ label, shortcut }: { label: string; shortcut?: string }) => (
+    <span className="pointer-events-none absolute left-full top-1/2 -translate-y-1/2 ml-2.5 flex items-center gap-2 whitespace-nowrap rounded-full bg-slate-950 pl-3.5 pr-1.5 py-1.5 text-[13px] font-semibold text-white opacity-0 shadow-xl transition-opacity duration-150 group-hover:opacity-100 z-50">
+      {label}
+      {shortcut ? (
+        <span className="rounded-full bg-white/15 px-2 py-0.5 text-[11px] font-semibold">{shortcut}</span>
+      ) : (
+        <span className="pr-2" />
+      )}
+    </span>
+  );
+
+  const Item = ({
+    label,
+    icon: Icon,
+    active,
+    onClick,
+    isCollapsed,
+    id,
+    highlight
+  }: {
+    label: string;
+    icon: React.ElementType;
+    active?: boolean;
+    onClick: () => void;
+    isCollapsed: boolean;
+    id?: string;
+    highlight?: boolean;
+  }) => (
+    <button
+      id={id}
+      type="button"
+      onClick={onClick}
+      className={`group relative flex items-center rounded-lg text-sm transition-colors cursor-pointer ${
+        isCollapsed ? 'w-10 h-10 justify-center mx-auto' : 'w-full h-9 gap-2.5 px-2.5'
+      } ${
+        highlight
+          ? 'text-[#1b4324] font-semibold hover:bg-[#1b4324]/[0.08]'
+          : active
+          ? 'bg-[#1b4324]/[0.08] text-[#1b4324] font-semibold'
+          : 'text-slate-800 hover:bg-slate-200/60'
+      }`}
+    >
+      {highlight ? (
+        <span className="w-[22px] h-[22px] -ml-0.5 rounded-md bg-[#1b4324] text-white flex items-center justify-center shrink-0">
+          <Icon className="h-3.5 w-3.5" strokeWidth={2.25} />
+        </span>
+      ) : (
+        <Icon className="h-[18px] w-[18px] shrink-0" strokeWidth={active ? 2.1 : 1.75} />
+      )}
+      {!isCollapsed && <span className="truncate">{label}</span>}
+      {isCollapsed && <Tooltip label={label} />}
+    </button>
+  );
+
+  const SectionTitle = ({ children }: { children: string }) => (
+    <span className="block px-2.5 pt-6 pb-1.5 text-sm font-semibold text-slate-400">{children}</span>
+  );
+
+  const renderSidebar = (isCollapsed: boolean, isMobile: boolean) => (
+    <div className="flex flex-col h-full">
+      {/* Topo: título + alternar barra */}
+      <div className={`flex items-center shrink-0 h-14 ${isCollapsed ? 'justify-center px-2' : 'justify-between pl-4 pr-2'}`}>
+        {!isCollapsed && (
+          <button
+            type="button"
+            onClick={() => navigate('portal')}
+            className="flex items-center cursor-pointer"
+            title="Ir para o Início"
+          >
+            <img src={logoImg} alt="Grupo ACLF Empreendimentos" className="h-7 w-auto object-contain" />
+          </button>
+        )}
+        {!isMobile && (
+          <button
+            type="button"
+            onClick={() => setCollapsed(c => !c)}
+            className="group relative w-10 h-10 rounded-lg flex items-center justify-center text-slate-500 hover:bg-slate-200/60 hover:text-slate-800 transition-colors cursor-pointer"
+            aria-label="Alternar barra lateral"
+          >
+            <PanelLeft className="h-5 w-5" strokeWidth={1.75} />
+            <Tooltip label="Alternar barra lateral" shortcut="Ctrl+Shift+S" />
+          </button>
+        )}
+      </div>
+
+      {/* Navegação */}
+      <nav className={`flex-grow px-2 pb-3 ${isCollapsed ? 'overflow-visible space-y-1' : 'overflow-y-auto space-y-0.5'}`}>
+        <Item
+          id="nav-portal"
+          label="Início Portal"
+          icon={LayoutGrid}
+          active={activeTab === 'portal' && (!activeSgiView || activeSgiView === 'hub')}
+          onClick={() => navigate('portal')}
+          isCollapsed={isCollapsed}
+        />
+        <Item id="nav-dashboard" label="Dashboard SGI" icon={BarChart3} active={activeTab === 'dashboard'} onClick={() => navigate('dashboard')} isCollapsed={isCollapsed} />
+        <Item id="nav-list" label="Registros (RAC)" icon={AlertTriangle} active={activeTab === 'list'} onClick={() => navigate('list')} isCollapsed={isCollapsed} />
+        <Item
+          id="nav-mudanca"
+          label="Gestão de Mudanças"
+          icon={RefreshCw}
+          active={activeSgiView === 'mudanca'}
+          onClick={() => {
+            onOpenSgi?.('mudanca');
+            setMobileOpen(false);
+          }}
+          isCollapsed={isCollapsed}
+        />
+        <Item
+          id="nav-mapeamento"
+          label="Mapeamento de Processo"
+          icon={Layers}
+          active={activeSgiView === 'mapeamento'}
+          onClick={() => {
+            onOpenSgi?.('mapeamento');
+            setMobileOpen(false);
+          }}
+          isCollapsed={isCollapsed}
+        />
+        {hasMaintenanceAccess && (
+          <Item
+            id="nav-maintenance"
+            label="Manutenção"
+            icon={Sliders}
+            active={activeTab === 'maintenance'}
+            onClick={() => navigate('maintenance')}
+            isCollapsed={isCollapsed}
+          />
+        )}
+
+        {canCreateRac && (
+          <Item
+            label="Nova RAC"
+            highlight
+            icon={SquarePen}
+            onClick={() => {
+              onNewRac();
+              setMobileOpen(false);
+            }}
+            isCollapsed={isCollapsed}
+          />
+        )}
+
+        {!isCollapsed && (
+          <>
+            <SectionTitle>Escopo de acesso</SectionTitle>
+            <div className="px-2.5 py-1.5 text-sm text-slate-800 truncate" title={obraName}>
+              {obraName}
+            </div>
+          </>
+        )}
+      </nav>
+
+      {/* Rodapé: usuário + sair */}
+      <div className={`shrink-0 border-t border-slate-200/80 p-2 ${isCollapsed ? 'flex flex-col items-center gap-1' : ''}`}>
+        {isCollapsed && <Item id="header-logout-btn" label="Sair" icon={LogOut} onClick={onLogout} isCollapsed />}
+        <div
+          className={`group relative flex items-center rounded-lg hover:bg-slate-200/60 transition-colors ${
+            isCollapsed ? 'w-10 h-10 justify-center' : 'gap-2.5 px-2 py-2'
+          }`}
+        >
+          <span className="w-8 h-8 rounded-full bg-[#1b4324] text-white text-[11px] font-black flex items-center justify-center shrink-0">
+            {initials}
+          </span>
+          {!isCollapsed && (
+            <span className="min-w-0 flex-1">
+              <span className="block text-sm font-semibold text-slate-900 truncate leading-tight">{currentUser.name}</span>
+              <span className="block text-xs text-slate-500 truncate">{profileName}</span>
+            </span>
+          )}
+          {!isCollapsed && (
             <button
-              id="nav-portal"
-              onClick={() => setActiveTab('portal')}
-              className={`px-3.5 py-2.5 rounded-lg text-xs uppercase tracking-wider font-bold transition-all duration-150 flex items-center space-x-2 ${
-                activeTab === 'portal'
-                  ? 'bg-[#1b4324] text-white shadow-xs'
-                  : 'text-[#1b4324] bg-emerald-50/55 hover:bg-emerald-50'
-              }`}
-            >
-              <LayoutGrid className="h-4 w-4 shrink-0" />
-              <span>Início Portal</span>
-            </button>
-
-            {hasMaintenanceAccess && (
-              <button
-                id="nav-maintenance"
-                onClick={() => setActiveTab('maintenance')}
-                className={`px-3.5 py-2.5 rounded-lg text-xs uppercase tracking-wider font-semibold transition-all duration-150 flex items-center space-x-2 border ${
-                  activeTab === 'maintenance'
-                    ? 'bg-[#1b4324]/10 border-[#1b4324]/30 text-[#1b4324] font-bold shadow-xs'
-                    : 'bg-white border-transparent text-slate-500 hover:bg-slate-105 hover:bg-slate-100 hover:text-[#1b4324]'
-                }`}
-                title="Acessar Configurações do Sistema"
-              >
-                <Sliders className="h-4 w-4 shrink-0" />
-                <span className="hidden md:inline">Manutenção</span>
-              </button>
-            )}
-          </nav>
-
-          {/* User Session profile and Actions */}
-          <div className="flex items-center space-x-4">
-            {/* User identification card */}
-            <div className="hidden lg:flex flex-col text-right justify-center">
-              <span className="text-xs font-black text-slate-900 flex items-center justify-end space-x-1">
-                <User className="w-3 h-3 text-[#1b4324] mr-0.5" />
-                <span>{currentUser.name}</span>
-              </span>
-              <span className="text-[10px] text-slate-400 font-medium flex items-center justify-end space-x-1 mt-0.5">
-                <Building className="w-3 h-3 text-[#1b4324]/40 mr-0.5" />
-                <span>Escopo: <strong className="text-slate-600 uppercase">{obraName}</strong></span>
-              </span>
-            </div>
-
-            {/* Logout Trigger button */}
-            <button
-              onClick={onLogout}
-              className="p-2.5 rounded hover:bg-rose-50 text-slate-400 hover:text-rose-600 border border-slate-200 hover:border-rose-100 transition-all cursor-pointer flex items-center"
-              title="Encerrar Sessão ativa"
               id="header-logout-btn"
+              type="button"
+              onClick={onLogout}
+              className="p-1.5 rounded-md text-slate-400 hover:text-rose-600 hover:bg-rose-50 cursor-pointer"
+              title="Sair"
+              aria-label="Sair"
             >
-              <LogOut className="h-4.5 w-4.5" />
+              <LogOut className="w-4 h-4" />
             </button>
-          </div>
+          )}
+          {isCollapsed && <Tooltip label={`${currentUser.name} • ${profileName}`} />}
         </div>
       </div>
-    </header>
+    </div>
+  );
+
+  return (
+    <>
+      {/* ---------- MOBILE: barra superior ---------- */}
+      <div className="md:hidden sticky top-0 z-40 bg-white border-b border-slate-200 h-14 px-4 flex items-center justify-between print:hidden">
+        <button
+          onClick={() => setMobileOpen(true)}
+          className="p-2 rounded-lg text-slate-600 hover:bg-slate-100 cursor-pointer"
+          aria-label="Abrir menu"
+        >
+          <Menu className="h-5 w-5" />
+        </button>
+        <img src={logoImg} alt="Grupo ACLF" className="h-7 w-auto object-contain" />
+        <div className="w-9" />
+      </div>
+
+      {/* ---------- MOBILE: gaveta ---------- */}
+      <div
+        className={`md:hidden fixed inset-0 z-50 print:hidden transition-opacity duration-300 ${
+          mobileOpen ? 'opacity-100' : 'opacity-0 pointer-events-none'
+        }`}
+      >
+        <div className="absolute inset-0 bg-slate-900/40" onClick={() => setMobileOpen(false)} />
+        <aside
+          className={`absolute left-0 top-0 h-full w-[260px] bg-[#f9f9f9] shadow-2xl transition-transform duration-300 ${
+            mobileOpen ? 'translate-x-0' : '-translate-x-full'
+          }`}
+        >
+          <button
+            onClick={() => setMobileOpen(false)}
+            className="absolute top-2 right-2 p-2 rounded-lg text-slate-500 hover:bg-slate-200/60 cursor-pointer z-10"
+            aria-label="Fechar menu"
+          >
+            <X className="h-5 w-5" />
+          </button>
+          {renderSidebar(false, true)}
+        </aside>
+      </div>
+
+      {/* ---------- DESKTOP: barra lateral fixa ---------- */}
+      <aside
+        id="sgi-header"
+        className={`hidden md:block sticky top-0 h-screen shrink-0 bg-[#f9f9f9] border-r border-slate-200/80 z-40 print:hidden transition-[width] duration-200 ${
+          collapsed ? 'w-[60px]' : 'w-[260px]'
+        }`}
+      >
+        {renderSidebar(collapsed, false)}
+      </aside>
+    </>
   );
 }
