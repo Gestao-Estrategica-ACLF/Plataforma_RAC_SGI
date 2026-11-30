@@ -34,6 +34,9 @@ create table sgi_rac.perfil (
   pode_excluir_rac         boolean not null default false,
   pode_verificar_eficacia  boolean not null default false,
   pode_acessar_manutencao  boolean not null default false,
+  -- "Administrador SGI": na Gestão de Mudança vê todas as MOCs da obra, faz
+  -- análise, aprovação e eficácia. Os demais só abrem e acompanham as próprias.
+  pode_administrar_sgi     boolean not null default false,
   criado_em                timestamptz not null default now(),
   atualizado_em            timestamptz not null default now()
 );
@@ -168,22 +171,102 @@ create table sgi_rac.sgi_registro (
   id               uuid primary key default gen_random_uuid(),
   id_obra          uuid not null references sgi_rac.obra(id),
   modulo           text not null check (modulo in ('mudanca','processo_fluxo','processo_riscos','processo_oportunidades','processo_indicadores','processo_acoes')),
-  titulo           text not null,
-  descricao        text,
-  etapa            text not null default 'Abertura' check (etapa in ('Abertura','Planejamento','Avaliação','Execução','Concluído')),
+  titulo           text not null,          -- MOC: título da solicitação
+  descricao        text,                   -- MOC: mudança solicitada
+  -- Cada módulo tem a sua esteira. Se o app não mandar a etapa, o trigger
+  -- sgi_registro_etapa_inicial coloca a primeira da esteira do módulo.
+  etapa            text not null,
   id_responsavel   uuid references sgi_rac.usuario(id_usuario) on delete set null,
-  responsavel_nome text,
-  data             date not null default current_date,
+  responsavel_nome text,                   -- MOC: solicitado por
+  data             date not null default current_date, -- MOC: data da solicitação
   prioridade       text check (prioridade in ('Baixa','Média','Alta','Crítica')),
-  area_impacto     text,
+  area_impacto     text,                   -- MOC: setor
   valor_meta       text,
   valor_atual      text,
   criado_em        timestamptz not null default now(),
   criado_por       uuid default auth.uid() references sgi_rac.usuario(id_usuario) on delete set null,
   atualizado_em    timestamptz not null default now(),
-  atualizado_por   uuid default auth.uid() references sgi_rac.usuario(id_usuario) on delete set null
+  atualizado_por   uuid default auth.uid() references sgi_rac.usuario(id_usuario) on delete set null,
+
+  constraint sgi_registro_etapa_check check (
+    case when modulo = 'mudanca'
+      then etapa in ('Abertas','Aguardando Aprovação','Em Execução','Concluídas','Aguardando Eficácia')
+      else etapa in ('Abertura','Planejamento','Avaliação','Execução','Concluído')
+    end),
+  unique (id, modulo)  -- permite que sgi_rac.moc exija modulo = 'mudanca'
 );
 create index sgi_registro_obra_modulo_idx on sgi_rac.sgi_registro (id_obra, modulo);
+create index sgi_registro_criado_por_idx on sgi_rac.sgi_registro (criado_por);
+
+-- ---------------------------------------------------------------------
+-- Gestão de Mudança – FORM.92 (uma linha por MOC, só para modulo 'mudanca')
+-- Título, mudança solicitada, solicitante, data e setor ficam em
+-- sgi_registro (ver comentários acima); aqui vai o restante do formulário.
+-- Campos vazios no app ('') devem ser gravados como null.
+-- ---------------------------------------------------------------------
+create table sgi_rac.moc (
+  id_registro             uuid primary key,
+  modulo                  text not null default 'mudanca' check (modulo = 'mudanca'),
+
+  -- Cabeçalho (preenchido pelo SGI)
+  numero_controle         text unique,             -- ex.: GM 01.2026
+
+  -- 1.1 Descrição e origem da necessidade
+  situacao_atual          text,
+  origens                 text[] not null default '{}',
+  origem_outra            text,
+
+  -- 1.2 Riscos, impactos e atualização do SGI
+  riscos_impactos         text,
+  atualizacao_sgi         text check (atualizacao_sgi in ('Documentos','Não se aplica')),
+  documentos_especificar  text,
+
+  -- 1.3 Viabilidade e recursos
+  viabilidade_tecnica     text,
+  recursos                text,
+
+  -- 3. Análise (SGI)
+  avaliado_por            text,
+  avaliador_funcao        text,
+  data_analise            date,
+  prioridade              text check (prioridade in ('Emergencial','Alta','Média','Baixa')),
+  parecer                 text check (parecer in ('Aprovada','Aprovada parcialmente','Rejeitada')),
+  liberacao_recursos      text check (liberacao_recursos in ('Liberados','Liberados parcialmente','Não liberados','Não aplicável')),
+  liberacao_justificativa text,
+
+  -- 4. Validação final
+  solicitante_nome        text,
+  solicitante_assinatura  text,
+  solicitante_data        date,
+  aprovador_nome          text,                    -- SGI
+  aprovador_assinatura    text,                    -- SGI
+  aprovador_data          date,                    -- SGI
+
+  -- 5. Eficácia (SGI)
+  eficacia_objetivo       text check (eficacia_objetivo in ('Sim','Parcialmente','Não')),
+  eficacia_comunicada     text check (eficacia_comunicada in ('Sim, para todos os envolvidos','Parcialmente','Não')),
+  eficacia_cronograma     text check (eficacia_cronograma in ('Sim','Não')),
+  avaliador_eficacia      text,
+  data_eficacia           date,
+
+  criado_em               timestamptz not null default now(),
+  atualizado_em           timestamptz not null default now(),
+  atualizado_por          uuid default auth.uid() references sgi_rac.usuario(id_usuario) on delete set null,
+
+  foreign key (id_registro, modulo) references sgi_rac.sgi_registro (id, modulo) on delete cascade
+);
+
+-- 2. Cronograma de implementação da MOC
+create table sgi_rac.moc_cronograma (
+  id               uuid primary key default gen_random_uuid(),
+  id_registro      uuid not null references sgi_rac.moc(id_registro) on delete cascade,
+  ordem            integer not null default 0,
+  acao             text not null,
+  responsavel_nome text,
+  prazo            date,
+  status           text not null default 'Não iniciado' check (status in ('Não iniciado','Em andamento','Concluído'))
+);
+create index moc_cronograma_registro_idx on sgi_rac.moc_cronograma (id_registro);
 
 -- ---------------------------------------------------------------------
 -- Configuração de e-mail (linha única). A SENHA NÃO FICA AQUI:
@@ -254,6 +337,7 @@ returns boolean language sql stable security definer set search_path = '' as $$
       when 'excluir_rac'        then pf.pode_excluir_rac
       when 'verificar_eficacia' then pf.pode_verificar_eficacia
       when 'manutencao'         then pf.pode_acessar_manutencao
+      when 'administrar_sgi'    then pf.pode_administrar_sgi
       else false end
     from sgi_rac.usuario u
     join sgi_rac.perfil pf on pf.id = u.id_perfil
@@ -363,6 +447,36 @@ begin
   return new;
 end $$;
 
+-- Etapa inicial conforme a esteira do módulo
+create or replace function sgi_rac.trg_sgi_registro_etapa_inicial()
+returns trigger language plpgsql set search_path = '' as $$
+begin
+  if new.etapa is null then
+    new.etapa := case when new.modulo = 'mudanca' then 'Abertas' else 'Abertura' end;
+  end if;
+  return new;
+end $$;
+
+-- MOC: campos de análise, aprovação e eficácia são exclusivos do Administrador SGI.
+-- (Alterações já são barradas pelo RLS; isto cobre a inclusão pelo solicitante.)
+-- Sem usuário logado (SQL Editor / service_role) não há restrição.
+create or replace function sgi_rac.trg_moc_campos_sgi()
+returns trigger language plpgsql set search_path = '' as $$
+begin
+  if (select auth.uid()) is not null
+     and not sgi_rac.tem_permissao('administrar_sgi')
+     and (new.numero_controle is not null or new.avaliado_por is not null or new.avaliador_funcao is not null
+          or new.data_analise is not null or new.prioridade is not null or new.parecer is not null
+          or new.liberacao_recursos is not null or new.liberacao_justificativa is not null
+          or new.aprovador_nome is not null or new.aprovador_assinatura is not null or new.aprovador_data is not null
+          or new.eficacia_objetivo is not null or new.eficacia_comunicada is not null
+          or new.eficacia_cronograma is not null or new.avaliador_eficacia is not null or new.data_eficacia is not null)
+  then
+    raise exception 'Somente o Administrador SGI preenche nº de controle, análise, aprovação e eficácia da MOC.';
+  end if;
+  return new;
+end $$;
+
 -- Log de auditoria genérico
 create or replace function sgi_rac.trg_auditoria()
 returns trigger language plpgsql security definer set search_path = '' as $$
@@ -372,7 +486,8 @@ begin
   if tg_op <> 'DELETE' then v_new := to_jsonb(new); end if;
   insert into sgi_rac.log_auditoria (tabela, id_registro, acao, dados_antigos, dados_novos, id_usuario)
   values (tg_table_name,
-          coalesce(v_new->>'id', v_old->>'id', v_new->>'id_usuario', v_old->>'id_usuario'),
+          coalesce(v_new->>'id', v_old->>'id', v_new->>'id_registro', v_old->>'id_registro',
+                   v_new->>'id_usuario', v_old->>'id_usuario'),
           tg_op, v_old, v_new, (select auth.uid()));
   return null;
 end $$;
@@ -387,6 +502,10 @@ create trigger rac_atualizado_em before update on sgi_rac.rac for each row execu
 create trigger rac_atualizado_por before update on sgi_rac.rac for each row execute function sgi_rac.trg_atualizado_por();
 create trigger sgi_registro_atualizado_em before update on sgi_rac.sgi_registro for each row execute function sgi_rac.trg_atualizado_em();
 create trigger sgi_registro_atualizado_por before update on sgi_rac.sgi_registro for each row execute function sgi_rac.trg_atualizado_por();
+create trigger sgi_registro_etapa_inicial before insert on sgi_rac.sgi_registro for each row execute function sgi_rac.trg_sgi_registro_etapa_inicial();
+create trigger moc_atualizado_em before update on sgi_rac.moc for each row execute function sgi_rac.trg_atualizado_em();
+create trigger moc_atualizado_por before update on sgi_rac.moc for each row execute function sgi_rac.trg_atualizado_por();
+create trigger moc_campos_sgi before insert or update on sgi_rac.moc for each row execute function sgi_rac.trg_moc_campos_sgi();
 create trigger config_email_atualizado_em before update on sgi_rac.config_email for each row execute function sgi_rac.trg_atualizado_em();
 create trigger config_email_atualizado_por before update on sgi_rac.config_email for each row execute function sgi_rac.trg_atualizado_por();
 
@@ -395,6 +514,8 @@ create trigger auditoria after insert or update or delete on sgi_rac.rac_causa  
 create trigger auditoria after insert or update or delete on sgi_rac.rac_acao     for each row execute function sgi_rac.trg_auditoria();
 create trigger auditoria after insert or update or delete on sgi_rac.rac_anexo    for each row execute function sgi_rac.trg_auditoria();
 create trigger auditoria after insert or update or delete on sgi_rac.sgi_registro for each row execute function sgi_rac.trg_auditoria();
+create trigger auditoria after insert or update or delete on sgi_rac.moc          for each row execute function sgi_rac.trg_auditoria();
+create trigger auditoria after insert or update or delete on sgi_rac.moc_cronograma for each row execute function sgi_rac.trg_auditoria();
 create trigger auditoria after insert or update or delete on sgi_rac.usuario      for each row execute function sgi_rac.trg_auditoria();
 create trigger auditoria after insert or update or delete on sgi_rac.usuario_obra for each row execute function sgi_rac.trg_auditoria();
 create trigger auditoria after insert or update or delete on sgi_rac.perfil       for each row execute function sgi_rac.trg_auditoria();
@@ -414,6 +535,8 @@ alter table sgi_rac.rac_causa     enable row level security;
 alter table sgi_rac.rac_acao      enable row level security;
 alter table sgi_rac.rac_anexo     enable row level security;
 alter table sgi_rac.sgi_registro  enable row level security;
+alter table sgi_rac.moc           enable row level security;
+alter table sgi_rac.moc_cronograma enable row level security;
 alter table sgi_rac.config_email  enable row level security;
 alter table sgi_rac.log_auditoria enable row level security;
 
@@ -476,16 +599,69 @@ create policy rac_anexo_write on sgi_rac.rac_anexo for all to authenticated
   with check (((select sgi_rac.tem_permissao('criar_rac')) or (select sgi_rac.tem_permissao('editar_rac')))
          and exists (select 1 from sgi_rac.rac r where r.id = id_rac));
 
--- Módulos SGI: mesma regra de obra e as mesmas permissões do RAC
+-- Módulos SGI: sempre restritos às obras do usuário.
+--  * Mapeamento de Processo: mesmas permissões do RAC (criar/editar/excluir).
+--  * Gestão de Mudança (MOC):
+--      - qualquer usuário ativo da obra abre uma MOC (na 1ª etapa, em nome próprio);
+--      - usuário comum vê só as MOCs que abriu;
+--      - Administrador SGI vê todas, muda etapa, edita e exclui.
 create policy sgi_registro_select on sgi_rac.sgi_registro for select to authenticated
-  using (id_obra in (select sgi_rac.obras_do_usuario()));
+  using (id_obra in (select sgi_rac.obras_do_usuario())
+         and (modulo <> 'mudanca'
+              or (select sgi_rac.tem_permissao('administrar_sgi'))
+              or criado_por = (select auth.uid())));
 create policy sgi_registro_insert on sgi_rac.sgi_registro for insert to authenticated
-  with check ((select sgi_rac.tem_permissao('criar_rac')) and id_obra in (select sgi_rac.obras_do_usuario()));
+  with check (id_obra in (select sgi_rac.obras_do_usuario())
+              and case when modulo = 'mudanca'
+                    then criado_por = (select auth.uid())
+                         and ((select sgi_rac.tem_permissao('administrar_sgi')) or etapa = 'Abertas')
+                    else (select sgi_rac.tem_permissao('criar_rac'))
+                  end);
 create policy sgi_registro_update on sgi_rac.sgi_registro for update to authenticated
-  using ((select sgi_rac.tem_permissao('editar_rac')) and id_obra in (select sgi_rac.obras_do_usuario()))
-  with check ((select sgi_rac.tem_permissao('editar_rac')) and id_obra in (select sgi_rac.obras_do_usuario()));
+  using (id_obra in (select sgi_rac.obras_do_usuario())
+         and case when modulo = 'mudanca' then (select sgi_rac.tem_permissao('administrar_sgi'))
+                  else (select sgi_rac.tem_permissao('editar_rac')) end)
+  with check (id_obra in (select sgi_rac.obras_do_usuario())
+         and case when modulo = 'mudanca' then (select sgi_rac.tem_permissao('administrar_sgi'))
+                  else (select sgi_rac.tem_permissao('editar_rac')) end);
 create policy sgi_registro_delete on sgi_rac.sgi_registro for delete to authenticated
-  using ((select sgi_rac.tem_permissao('excluir_rac')) and id_obra in (select sgi_rac.obras_do_usuario()));
+  using (id_obra in (select sgi_rac.obras_do_usuario())
+         and case when modulo = 'mudanca' then (select sgi_rac.tem_permissao('administrar_sgi'))
+                  else (select sgi_rac.tem_permissao('excluir_rac')) end);
+
+-- FORM.92 e cronograma: herdam a visibilidade da MOC. O solicitante só inclui
+-- enquanto a MOC dele está em 'Abertas'; depois disso, só o Administrador SGI.
+create policy moc_select on sgi_rac.moc for select to authenticated
+  using (exists (select 1 from sgi_rac.sgi_registro r where r.id = id_registro));
+create policy moc_insert on sgi_rac.moc for insert to authenticated
+  with check (exists (select 1 from sgi_rac.sgi_registro r
+                      where r.id = id_registro
+                        and ((select sgi_rac.tem_permissao('administrar_sgi'))
+                             or (r.criado_por = (select auth.uid()) and r.etapa = 'Abertas'))));
+create policy moc_update on sgi_rac.moc for update to authenticated
+  using ((select sgi_rac.tem_permissao('administrar_sgi'))
+         and exists (select 1 from sgi_rac.sgi_registro r where r.id = id_registro))
+  with check ((select sgi_rac.tem_permissao('administrar_sgi'))
+         and exists (select 1 from sgi_rac.sgi_registro r where r.id = id_registro));
+create policy moc_delete on sgi_rac.moc for delete to authenticated
+  using ((select sgi_rac.tem_permissao('administrar_sgi'))
+         and exists (select 1 from sgi_rac.sgi_registro r where r.id = id_registro));
+
+create policy moc_cronograma_select on sgi_rac.moc_cronograma for select to authenticated
+  using (exists (select 1 from sgi_rac.sgi_registro r where r.id = id_registro));
+create policy moc_cronograma_insert on sgi_rac.moc_cronograma for insert to authenticated
+  with check (exists (select 1 from sgi_rac.sgi_registro r
+                      where r.id = id_registro
+                        and ((select sgi_rac.tem_permissao('administrar_sgi'))
+                             or (r.criado_por = (select auth.uid()) and r.etapa = 'Abertas'))));
+create policy moc_cronograma_update on sgi_rac.moc_cronograma for update to authenticated
+  using ((select sgi_rac.tem_permissao('administrar_sgi'))
+         and exists (select 1 from sgi_rac.sgi_registro r where r.id = id_registro))
+  with check ((select sgi_rac.tem_permissao('administrar_sgi'))
+         and exists (select 1 from sgi_rac.sgi_registro r where r.id = id_registro));
+create policy moc_cronograma_delete on sgi_rac.moc_cronograma for delete to authenticated
+  using ((select sgi_rac.tem_permissao('administrar_sgi'))
+         and exists (select 1 from sgi_rac.sgi_registro r where r.id = id_registro));
 
 create policy config_email_select on sgi_rac.config_email for select to authenticated using ((select sgi_rac.eh_usuario_ativo()));
 create policy config_email_update on sgi_rac.config_email for update to authenticated
@@ -542,8 +718,8 @@ create policy sgi_rac_anexos_delete on storage.objects for delete to authenticat
 -- =====================================================================
 
 -- Perfil administrador (necessário para o primeiro acesso)
-insert into sgi_rac.perfil (nome, pode_ver_todas_obras, pode_criar_rac, pode_editar_rac, pode_excluir_rac, pode_verificar_eficacia, pode_acessar_manutencao)
-values ('Administrador', true, true, true, true, true, true);
+insert into sgi_rac.perfil (nome, pode_ver_todas_obras, pode_criar_rac, pode_editar_rac, pode_excluir_rac, pode_verificar_eficacia, pode_acessar_manutencao, pode_administrar_sgi)
+values ('Administrador', true, true, true, true, true, true, true);
 
 -- Linha única de configuração de e-mail, em branco (preenchida pela tela)
 insert into sgi_rac.config_email (id) values (true);

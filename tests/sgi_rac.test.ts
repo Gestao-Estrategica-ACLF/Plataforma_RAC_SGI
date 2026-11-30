@@ -94,6 +94,7 @@ describe('migration', () => {
       (await q.sql<{ p: any }>('select sgi_rac.meu_perfil() p'))[0].p);
     expect(perfil.nome).toBe('Gestão Estratégica');
     expect(perfil.perfil.pode_acessar_manutencao).toBe(true);
+    expect(perfil.perfil.pode_administrar_sgi).toBe(true);
   });
 });
 
@@ -296,6 +297,152 @@ describe('módulos SGI', () => {
       .rejects.toThrow(/row-level security/);
     const daBia = await c.banco.como(c.bia, (q) => q.sql('select id from sgi_rac.sgi_registro'));
     expect(daBia).toHaveLength(0);
+  });
+});
+
+// ---------------------------------------------------------------------
+// Gestão de Mudança (MOC – FORM.92)
+// ---------------------------------------------------------------------
+describe('Gestão de Mudança (MOC)', () => {
+  let c: Cenario;
+  let davi: string; // Administrador SGI, só da Obra A
+
+  beforeEach(async () => {
+    c = await montarCenario();
+    davi = await c.banco.criarLogin('davi@aclf.com.br');
+    await c.banco.como(c.gestao, async (q) => {
+      const [p] = await q.sql<{ id: string }>(
+        "insert into sgi_rac.perfil (nome, pode_administrar_sgi) values ('Analista SGI', true) returning id");
+      await q.sql('select sgi_rac.adicionar_usuario_por_email($1, $2, $3, $4)',
+        ['davi@aclf.com.br', 'Davi', p.id, [c.obraA]]);
+    });
+  });
+
+  const abrirMoc = (q: Consultor, idObra: string, titulo = 'Trocar aditivo') =>
+    q.sql<{ id: string; etapa: string }>(
+      "insert into sgi_rac.sgi_registro (id_obra, modulo, titulo) values ($1, 'mudanca', $2) returning id, etapa",
+      [idObra, titulo]).then((r) => r[0]);
+
+  it('cada módulo começa na 1ª etapa da sua esteira e só aceita etapas dela', async () => {
+    await c.banco.como(c.gestao, async (q) => {
+      expect((await abrirMoc(q, c.obraA)).etapa).toBe('Abertas');
+      const [p] = await q.sql<{ etapa: string }>(
+        "insert into sgi_rac.sgi_registro (id_obra, modulo, titulo) values ($1, 'processo_riscos', 'R') returning etapa",
+        [c.obraA]);
+      expect(p.etapa).toBe('Abertura');
+    });
+    await expect(c.banco.como(c.gestao, (q) => q.sql(
+      "insert into sgi_rac.sgi_registro (id_obra, modulo, titulo, etapa) values ($1, 'mudanca', 'x', 'Execução')",
+      [c.obraA]))).rejects.toThrow(/sgi_registro_etapa_check/);
+    await expect(c.banco.como(c.gestao, (q) => q.sql(
+      "insert into sgi_rac.sgi_registro (id_obra, modulo, titulo, etapa) values ($1, 'processo_acoes', 'x', 'Em Execução')",
+      [c.obraA]))).rejects.toThrow(/sgi_registro_etapa_check/);
+  });
+
+  it('qualquer usuário da obra abre MOC; comum vê só as suas; Admin SGI vê todas da obra', async () => {
+    const mocCaio = await c.banco.como(c.caio, async (q) => (await abrirMoc(q, c.obraA, 'Do Caio')).id);
+    const mocAna = await c.banco.como(c.ana, async (q) => (await abrirMoc(q, c.obraA, 'Da Ana')).id);
+    const ver = (u: string) => c.banco.como(u, (q) =>
+      q.sql<{ id: string }>("select id from sgi_rac.sgi_registro where modulo = 'mudanca' order by titulo"))
+      .then((r) => r.map((x) => x.id));
+
+    expect(await ver(c.caio)).toEqual([mocCaio]);
+    expect(await ver(c.ana)).toEqual([mocAna]);
+    expect(await ver(davi)).toEqual([mocAna, mocCaio]);
+    expect(await ver(c.bia)).toEqual([]);
+    await expect(c.banco.como(c.caio, (q) => abrirMoc(q, c.obraB))).rejects.toThrow(/row-level security/);
+  });
+
+  it('comum não abre MOC já adiantada nem em nome de outra pessoa', async () => {
+    await expect(c.banco.como(c.caio, (q) => q.sql(
+      "insert into sgi_rac.sgi_registro (id_obra, modulo, titulo, etapa) values ($1, 'mudanca', 'x', 'Em Execução')",
+      [c.obraA]))).rejects.toThrow(/row-level security/);
+    await expect(c.banco.como(c.caio, (q) => q.sql(
+      "insert into sgi_rac.sgi_registro (id_obra, modulo, titulo, criado_por) values ($1, 'mudanca', 'x', $2)",
+      [c.obraA, c.ana]))).rejects.toThrow(/row-level security/);
+  });
+
+  it('só o Admin SGI muda etapa, edita e exclui MOC', async () => {
+    const moc = await c.banco.como(c.ana, async (q) => (await abrirMoc(q, c.obraA)).id);
+    const pelaAna = await c.banco.como(c.ana, async (q) => ({
+      upd: await q.afetadas("update sgi_rac.sgi_registro set etapa = 'Concluídas' where id = $1", [moc]),
+      del: await q.afetadas('delete from sgi_rac.sgi_registro where id = $1', [moc]),
+    }));
+    expect(pelaAna).toEqual({ upd: 0, del: 0 });
+    const peloDavi = await c.banco.como(davi, (q) =>
+      q.afetadas("update sgi_rac.sgi_registro set etapa = 'Aguardando Aprovação' where id = $1", [moc]));
+    expect(peloDavi).toBe(1);
+  });
+
+  it('coordenadora não transforma registro de processo em MOC', async () => {
+    const proc = await c.banco.como(c.ana, async (q) => (await q.sql<{ id: string }>(
+      "insert into sgi_rac.sgi_registro (id_obra, modulo, titulo) values ($1, 'processo_acoes', 'A') returning id",
+      [c.obraA]))[0].id);
+    await expect(c.banco.como(c.ana, (q) => q.sql(
+      "update sgi_rac.sgi_registro set modulo = 'mudanca', etapa = 'Abertas' where id = $1", [proc])))
+      .rejects.toThrow(/row-level security/);
+  });
+
+  it('FORM.92: solicitante preenche a parte dele; análise/eficácia só o Admin SGI', async () => {
+    const moc = await c.banco.como(c.caio, async (q) => {
+      const m = await abrirMoc(q, c.obraA);
+      await q.sql(
+        `insert into sgi_rac.moc (id_registro, situacao_atual, origens, solicitante_nome, solicitante_assinatura)
+         values ($1, 'Aditivo atual atrasa a pega', $2, 'Caio', 'Caio')`, [m.id, ['Melhoria contínua']]);
+      await q.sql("insert into sgi_rac.moc_cronograma (id_registro, acao, prazo) values ($1, 'Teste de traço', '2026-12-10')", [m.id]);
+      return m.id;
+    });
+
+    // Solicitante não pode dar parecer na própria MOC
+    await expect(c.banco.como(c.caio, async (q) => {
+      const m = await abrirMoc(q, c.obraA, 'Outra');
+      await q.sql("insert into sgi_rac.moc (id_registro, parecer) values ($1, 'Aprovada')", [m.id]);
+    })).rejects.toThrow(/Somente o Administrador SGI/);
+    const altCaio = await c.banco.como(c.caio, (q) =>
+      q.afetadas("update sgi_rac.moc set situacao_atual = 'mudou' where id_registro = $1", [moc]));
+    expect(altCaio).toBe(0);
+
+    // Ana (mesma obra) não enxerga nem complementa a MOC do Caio
+    await expect(c.banco.como(c.ana, (q) =>
+      q.sql("insert into sgi_rac.moc_cronograma (id_registro, acao) values ($1, 'Intrusa')", [moc])))
+      .rejects.toThrow(/row-level security/);
+    expect(await c.banco.como(c.ana, (q) => q.sql('select id_registro from sgi_rac.moc'))).toHaveLength(0);
+
+    // Admin SGI analisa e avança; depois disso o solicitante não inclui mais ações
+    await c.banco.como(davi, async (q) => {
+      await q.sql(
+        `update sgi_rac.moc set numero_controle = 'GM 01.2026', prioridade = 'Emergencial', parecer = 'Aprovada'
+          where id_registro = $1`, [moc]);
+      await q.sql("update sgi_rac.sgi_registro set etapa = 'Em Execução' where id = $1", [moc]);
+    });
+    await expect(c.banco.como(c.caio, (q) =>
+      q.sql("insert into sgi_rac.moc_cronograma (id_registro, acao) values ($1, 'Depois')", [moc])))
+      .rejects.toThrow(/row-level security/);
+
+    const [m] = await c.banco.como(c.caio, (q) => q.sql<{ parecer: string; acoes: number }>(
+      `select m.parecer, (select count(*)::int from sgi_rac.moc_cronograma x where x.id_registro = m.id_registro) acoes
+         from sgi_rac.moc m where m.id_registro = $1`, [moc]));
+    expect(m).toEqual({ parecer: 'Aprovada', acoes: 1 });
+  });
+
+  it('FORM.92 só existe para registros de Gestão de Mudança', async () => {
+    await expect(c.banco.como(c.gestao, async (q) => {
+      const [p] = await q.sql<{ id: string }>(
+        "insert into sgi_rac.sgi_registro (id_obra, modulo, titulo) values ($1, 'processo_riscos', 'R') returning id",
+        [c.obraA]);
+      await q.sql('insert into sgi_rac.moc (id_registro) values ($1)', [p.id]);
+    })).rejects.toThrow(/foreign key/);
+  });
+
+  it('auditoria registra o FORM.92 pelo id da MOC', async () => {
+    const moc = await c.banco.como(c.caio, async (q) => {
+      const m = await abrirMoc(q, c.obraA);
+      await q.sql("insert into sgi_rac.moc (id_registro, situacao_atual) values ($1, 'x')", [m.id]);
+      return m.id;
+    });
+    const logs = await c.banco.sql<{ acao: string; id_usuario: string }>(
+      "select acao, id_usuario from sgi_rac.log_auditoria where tabela = 'moc' and id_registro = $1", [moc]);
+    expect(logs).toEqual([{ acao: 'INSERT', id_usuario: c.caio }]);
   });
 });
 
