@@ -28,6 +28,7 @@ import {
 } from 'lucide-react';
 import { SECTORS, ORIGINS, CLASSIFICATIONS, COMPLAINT_CONTACTS, PROCESS_LIST } from '../data/mockData';
 import { getStoredEmailConfig } from '../data/emailConfig';
+import { BackButton } from './PageHeader';
 
 interface RACFormProps {
   rac: RAC | null; // null if creating a new one
@@ -320,16 +321,20 @@ export default function RACForm({ rac, onSave, onCancel, obras, currentUser, use
   return (
     <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6" id="rac-form-container">
       {/* Upper toolbar */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 print:hidden" id="form-toolbar">
-        <button
-          onClick={onCancel}
-          className="inline-flex items-center gap-1.5 bg-[#1b4324] hover:bg-[#245a30] text-white text-sm font-semibold pl-2.5 pr-3.5 py-1.5 rounded-xl shadow-sm hover:shadow cursor-pointer transition-all group"
-        >
-          <ArrowLeft className="h-4 w-4 text-white group-hover:-translate-x-0.5 transition-transform" />
-          <span>Voltar</span>
-        </button>
+      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 print:hidden" id="form-toolbar">
+        <div className="flex items-center gap-3 min-w-0">
+          <div className="w-11 h-11 flex items-center justify-center bg-[#1b4324]/[0.07] rounded-xl shrink-0">
+            <AlertTriangle className="h-5 w-5 text-amber-600" />
+          </div>
+          <div className="min-w-0">
+            <span className="text-xs font-semibold text-slate-400">Registros (RAC)</span>
+            <h1 className="text-2xl font-extrabold text-slate-900 tracking-tight leading-tight">
+              {rac ? `RAC ${rac.controlCode}` : 'Nova RAC'}
+            </h1>
+          </div>
+        </div>
 
-        <div className="flex items-center space-x-2">
+        <div className="flex flex-wrap items-center gap-2">
           {!isEditing ? (
             <>
               {(userProfile?.canEditRac ?? true) && (
@@ -387,6 +392,7 @@ export default function RACForm({ rac, onSave, onCancel, obras, currentUser, use
               </button>
             </>
           )}
+          <BackButton onClick={onCancel} />
         </div>
       </div>
 

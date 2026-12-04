@@ -151,7 +151,7 @@ export const INITIAL_RACS: RAC[] = [
     createdAt: '2026-02-05',
     openedBy: 'Alexandre',
     obraId: 'obra-bb',
-    sector: 'Produção',
+    sector: 'Usina e Manutenção',
     location: 'Obra Belém Boulevard - Bloco A',
     classification: 'Reclamação de Cliente',
     origin: 'Reclamação',
@@ -220,7 +220,7 @@ export const INITIAL_RACS: RAC[] = [
     createdAt: '2026-02-12',
     openedBy: 'Lays',
     obraId: 'obra-usina',
-    sector: 'Usina',
+    sector: 'Belém Boulevard',
     location: 'Usina ACLF Concreto',
     classification: 'Recorrente',
     origin: 'Auditoria Interna',
@@ -289,7 +289,7 @@ export const INITIAL_RACS: RAC[] = [
     createdAt: '2026-02-18',
     openedBy: 'Kamilla',
     obraId: 'obra-bvb',
-    sector: 'Qualidade',
+    sector: 'Engenharia',
     location: 'Obra Boa Vista Boulevard - Bloco C',
     classification: 'Inicial',
     origin: 'Auditoria Interna',
@@ -357,7 +357,7 @@ export const INITIAL_RACS: RAC[] = [
     createdAt: '2026-02-24',
     openedBy: 'Jackson',
     obraId: 'obra-rj',
-    sector: 'Segurança',
+    sector: 'Suprimentos',
     location: 'Residencial Jardins - Periferia do Bloco B',
     classification: 'Recorrente',
     origin: 'Processo',
@@ -425,7 +425,7 @@ export const INITIAL_RACS: RAC[] = [
     createdAt: '2026-03-02',
     openedBy: 'Laura',
     obraId: 'obra-usina',
-    sector: 'Usina',
+    sector: 'Usina e Manutenção',
     location: 'Usina ACLF Concreto - Baia de Agregados',
     classification: 'Inicial',
     origin: 'Processo',
@@ -482,7 +482,7 @@ export const INITIAL_RACS: RAC[] = [
     createdAt: '2026-03-15',
     openedBy: 'Laura',
     obraId: 'obra-usina',
-    sector: 'Qualidade',
+    sector: 'Boa Vista Boulevard',
     location: 'Usina ACLF Concreto - Central de Dosagem',
     classification: 'Recorrente',
     origin: 'Auditoria Interna',
@@ -538,7 +538,7 @@ export const INITIAL_RACS: RAC[] = [
     createdAt: '2026-03-22',
     openedBy: 'Jackson',
     obraId: 'obra-bb',
-    sector: 'Produção',
+    sector: 'Planejamento',
     location: 'Obra Belém Boulevard - Pavilhão de Lazer e Áreas Comuns',
     classification: 'Inicial',
     origin: 'Processo',
@@ -649,7 +649,7 @@ export const INITIAL_RACS: RAC[] = [
     createdAt: '2026-04-12',
     openedBy: 'Kamilla',
     obraId: 'obra-bvb',
-    sector: 'Qualidade',
+    sector: 'Projetos',
     location: 'Obra Boa Vista Boulevard - Reservatório Superior Bloco B',
     classification: 'Inicial',
     origin: 'Auditoria Interna',
@@ -706,7 +706,7 @@ export const INITIAL_RACS: RAC[] = [
     createdAt: '2026-04-20',
     openedBy: 'Kamilla',
     obraId: 'obra-bvb',
-    sector: 'Produção',
+    sector: 'Belém Boulevard',
     location: 'Obra Boa Vista Boulevard - 8º Pavimento Bloco A',
     classification: 'Recorrente',
     origin: 'Processo',
@@ -761,7 +761,7 @@ export const INITIAL_RACS: RAC[] = [
     createdAt: '2026-04-25',
     openedBy: 'Carlos (Eng. de Campo)',
     obraId: 'obra-rj',
-    sector: 'Produção',
+    sector: 'Pós Obra',
     location: 'Residencial Jardins - Bloco A, Pilares C12 a C15',
     classification: 'Inicial',
     origin: 'Processo',
@@ -822,7 +822,7 @@ export const INITIAL_RACS: RAC[] = [
     createdAt: '2026-05-02',
     openedBy: 'Jéssica',
     obraId: 'obra-rj',
-    sector: 'Qualidade',
+    sector: 'Mirante dos Corais',
     location: 'Residencial Jardins - Bloco B, Prumadas de Instalações',
     classification: 'Inicial',
     origin: 'Processo',
@@ -933,7 +933,7 @@ export const INITIAL_RACS: RAC[] = [
     createdAt: '2026-05-18',
     openedBy: 'Kamilla',
     obraId: 'obra-bvb',
-    sector: 'Qualidade',
+    sector: 'Star Concept Living',
     location: 'Obra Boa Vista Boulevard - Junta de Dilatação Bloco B/C',
     classification: 'Reclamação de Cliente',
     origin: 'Reclamação',
@@ -994,7 +994,7 @@ export const INITIAL_RACS: RAC[] = [
     createdAt: '2026-05-25',
     openedBy: 'Jackson',
     obraId: 'obra-bb',
-    sector: 'Qualidade',
+    sector: 'SGI',
     location: 'Obra Belém Boulevard - Banheiro Social da Unidade 1202',
     classification: 'Inicial',
     origin: 'Processo',
@@ -1053,7 +1053,7 @@ export const INITIAL_RACS: RAC[] = [
     createdAt: '2026-06-01',
     openedBy: 'Laura',
     obraId: 'obra-usina',
-    sector: 'Usina',
+    sector: 'Gestão Estratégica',
     location: 'Usina ACLF Concreto - Central de Tintas e Aditivos',
     classification: 'Recorrente',
     origin: 'Auditoria Interna',
@@ -1106,8 +1106,44 @@ export const INITIAL_RACS: RAC[] = [
   }
 ];
 
-export const SECTORS = ['SGI', 'Engenharia', 'Usina', 'Suprimentos', 'Segurança', 'Produção', 'Qualidade'];
+/** Setores da ACLF (usados na RAC e na Gestão de Mudança) */
+export const SECTORS = [
+  'Alameda dos Corais',
+  'Belém Boulevard',
+  'Boa Vista Boulevard',
+  'Comercial',
+  'Corporativo',
+  'Engenharia',
+  'Financeiro',
+  'Gerência Técnica',
+  'Gestão Estratégica',
+  'Ilha do Retiro Boulevard',
+  'Legalização',
+  'Marketing',
+  'Mirante das Paineiras',
+  'Mirante dos Corais',
+  'Pessoas e Cultura',
+  'Planejamento',
+  'PNWS',
+  'Pós Obra',
+  'Projetos',
+  'Recepção',
+  'SGI',
+  'Star Concept Living',
+  'Suprimentos',
+  'TI',
+  'Usina e Manutenção'
+];
 export const ORIGINS = ['Processo', 'Auditoria Interna', 'Auditoria Externa', 'Reclamação', 'Outros'];
 export const CLASSIFICATIONS = ['Inicial', 'Recorrente', 'Reclamação de Cliente'];
 export const COMPLAINT_CONTACTS = ['Telefone', 'E-mail', 'WhatsApp', 'Reunião', 'Portal de Clientes', 'Outros'];
 export const PROCESS_LIST = ['SGI', 'Engenharia', 'Usina', 'Suprimentos', 'Produção', 'Qualidade', 'Comercial', 'Financeiro'];
+
+
+/** Garante que a RAC use um dos setores atuais (migra setores antigos/genéricos). */
+export function normalizeRacSector<T extends { id: string; sector: string }>(rac: T): T {
+  if (SECTORS.includes(rac.sector)) return rac;
+  const preset = INITIAL_RACS.find(p => p.id === rac.id);
+  const hash = Array.from(rac.id || '').reduce((acc, ch) => acc + ch.charCodeAt(0), 0);
+  return { ...rac, sector: preset && SECTORS.includes(preset.sector) ? preset.sector : SECTORS[hash % SECTORS.length] };
+}

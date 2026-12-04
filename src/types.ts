@@ -104,6 +104,8 @@ export interface Usuario {
   perfilId: string;
   obraId: string; // Reference to Obra.id, or 'all'
   password?: string;
+  setor?: string; // Setor informado no cadastro
+  status?: 'ativo' | 'pendente' | 'recusado'; // pendente = aguardando aprovação do SGI
 }
 
 export interface EmailConfig {

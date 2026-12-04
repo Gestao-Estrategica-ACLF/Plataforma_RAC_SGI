@@ -24,6 +24,7 @@ import {
   ArrowLeft
 } from 'lucide-react';
 import { SECTORS, ORIGINS } from '../data/mockData';
+import PageHeader from './PageHeader';
 
 interface RACListProps {
   racList: RAC[];
@@ -133,58 +134,42 @@ export default function RACList({
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6" id="rac-list-container">
       {/* Search and Main Toolbar */}
-      <div className="flex flex-col md:flex-row gap-4 justify-between items-stretch md:items-end">
-        {/* Title and stats summary */}
-        <div>
-          {onBackToPortal && (
-            <button
-              onClick={onBackToPortal}
-              className="inline-flex items-center gap-1.5 bg-[#1b4324] hover:bg-[#245a30] text-white text-sm font-semibold pl-2.5 pr-3.5 py-1.5 rounded-xl shadow-sm hover:shadow cursor-pointer transition-all group mb-3"
-            >
-              <ArrowLeft className="h-4 w-4 text-white group-hover:-translate-x-0.5 transition-transform" />
-              Voltar
-            </button>
-          )}
-          <div className="flex items-center gap-2.5">
-            <h2 className="text-2xl sm:text-[28px] font-extrabold text-slate-900 tracking-tight">Registros (RAC)</h2>
-            <span className="rounded-full bg-[#1b4324]/[0.07] text-[#1b4324] px-2.5 py-0.5 text-xs font-bold tabular-nums">
-              {filteredRacs.length}
-            </span>
-          </div>
-          <p className="text-slate-500 text-sm mt-1">Busque, filtre e gerencie as análises de causa e não conformidades.</p>
-        </div>
+      <PageHeader
+        icon={AlertTriangle}
+        iconClassName="text-amber-600"
+        title="Registros (RAC)"
+        onBack={onBackToPortal}
+        actions={
+          <>
+              <button
+                id="toggle-filters-btn"
+                onClick={() => setShowFilters(!showFilters)}
+                className={`cursor-pointer px-3.5 py-2 rounded-xl text-sm font-semibold border flex items-center gap-1.5 transition-all ${
+                  showFilters || selectedSector !== 'Todos' || selectedOrigin !== 'Todos' || selectedEfficacy !== 'Todos' || selectedResponsible !== 'Todos'
+                    ? 'bg-[#1b4324]/[0.07] border-[#1b4324]/30 text-[#1b4324]'
+                    : 'bg-white border-slate-200 text-slate-700 hover:border-[#1b4324]/40 shadow-[0_1px_2px_rgba(15,23,42,0.04)]'
+                }`}
+              >
+                <SlidersHorizontal className="h-4 w-4" />
+                <span>Filtros</span>
+                {(selectedSector !== 'Todos' || selectedOrigin !== 'Todos' || selectedEfficacy !== 'Todos' || selectedResponsible !== 'Todos') && (
+                  <span className="w-2 h-2 rounded-full bg-[#1b4324]" />
+                )}
+              </button>
 
-        {/* Buttons */}
-        <div className="flex items-center gap-2.5">
-
-          <button
-            id="toggle-filters-btn"
-            onClick={() => setShowFilters(!showFilters)}
-            className={`cursor-pointer px-3.5 py-2 rounded-xl text-sm font-semibold border flex items-center gap-1.5 transition-all ${
-              showFilters || selectedSector !== 'Todos' || selectedOrigin !== 'Todos' || selectedEfficacy !== 'Todos' || selectedResponsible !== 'Todos'
-                ? 'bg-[#1b4324]/[0.07] border-[#1b4324]/30 text-[#1b4324]'
-                : 'bg-white border-slate-200 text-slate-700 hover:border-[#1b4324]/40 shadow-[0_1px_2px_rgba(15,23,42,0.04)]'
-            }`}
-          >
-            <SlidersHorizontal className="h-4 w-4" />
-            <span>Filtros</span>
-            {(selectedSector !== 'Todos' || selectedOrigin !== 'Todos' || selectedEfficacy !== 'Todos' || selectedResponsible !== 'Todos') && (
-              <span className="w-2 h-2 rounded-full bg-[#1b4324]" />
-            )}
-          </button>
-
-          {canCreateRac && (
-            <button
-              id="create-rac-floating-btn"
-              onClick={onNewRac}
-              className="cursor-pointer bg-[#1b4324] hover:bg-[#245a30] text-white px-3.5 py-2 rounded-xl text-sm font-semibold shadow-sm hover:shadow transition-all flex items-center gap-1.5"
-            >
-              <Plus className="h-4 w-4" />
-              <span>Nova RAC</span>
-            </button>
-          )}
-        </div>
-      </div>
+              {canCreateRac && (
+                <button
+                  id="create-rac-floating-btn"
+                  onClick={onNewRac}
+                  className="cursor-pointer bg-[#1b4324] hover:bg-[#245a30] text-white px-3.5 py-2 rounded-xl text-sm font-semibold shadow-sm hover:shadow transition-all flex items-center gap-1.5"
+                >
+                  <Plus className="h-4 w-4" />
+                  <span>Nova RAC</span>
+                </button>
+              )}
+          </>
+        }
+      />
 
       {/* Advanced Filter drawer/section */}
       {showFilters && (
@@ -346,9 +331,28 @@ export default function RACList({
                 <div className="p-4 flex-1 flex flex-col gap-3">
                   {/* 1. Código + status */}
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-[11px] font-mono font-bold text-[#1b4324] bg-[#1b4324]/[0.07] px-1.5 py-0.5 rounded-md">
-                      {rac.controlCode}
-                    </span>
+                    <div className="flex items-center gap-1.5">
+                      <span className="text-[11px] font-mono font-bold text-[#1b4324] bg-[#1b4324]/[0.07] px-1.5 py-0.5 rounded-md">
+                        {rac.controlCode}
+                      </span>
+                      {/* Excluir fica longe da seta de abrir, para evitar clique acidental */}
+                      {canDeleteRac && (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            if (confirm(`Tem certeza de que deseja excluir o registro de RAC ${rac.controlCode}?`)) {
+                              onDeleteRac(rac.id);
+                            }
+                          }}
+                          className="p-1 text-slate-300 hover:text-rose-600 hover:bg-rose-50 rounded-md transition-colors cursor-pointer"
+                          title="Excluir RAC"
+                          aria-label={`Excluir RAC ${rac.controlCode}`}
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      )}
+                    </div>
                     <span className={`inline-flex items-center gap-1.5 text-[11px] font-semibold px-2 py-0.5 rounded-full whitespace-nowrap ${getEfficacyBadgeClass(rac.efficacyStatus)}`}>
                       <span className="w-1.5 h-1.5 rounded-full bg-current" />
                       {rac.efficacyStatus}
@@ -404,19 +408,6 @@ export default function RACList({
                   </div>
 
                   <div className="flex items-center shrink-0" onClick={(e) => e.stopPropagation()}>
-                    {canDeleteRac && (
-                      <button
-                        onClick={() => {
-                          if (confirm(`Tem certeza de que deseja excluir o registro de RAC ${rac.controlCode}?`)) {
-                            onDeleteRac(rac.id);
-                          }
-                        }}
-                        className="p-1.5 text-slate-300 opacity-0 group-hover:opacity-100 hover:text-rose-600 hover:bg-rose-50 rounded-md transition-all cursor-pointer"
-                        title="Excluir RAC"
-                      >
-                        <Trash2 className="h-4 w-4" />
-                      </button>
-                    )}
                     <button
                       onClick={() => onSelectRac(rac.id)}
                       className="p-1.5 text-slate-400 group-hover:text-[#1b4324] rounded-md transition-colors cursor-pointer"

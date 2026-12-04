@@ -17,6 +17,7 @@ import {
   Menu,
   X
 } from 'lucide-react';
+import { AnimatePresence, MotionConfig, motion } from 'motion/react';
 import { Usuario } from '../types';
 import logoImg from '../../img/logo_aclf_horizontal_cor.png';
 
@@ -159,17 +160,28 @@ export default function Header({
   const renderSidebar = (isCollapsed: boolean, isMobile: boolean) => (
     <div className="flex flex-col h-full">
       {/* Topo: título + alternar barra */}
-      <div className={`flex items-center shrink-0 h-14 ${isCollapsed ? 'justify-center px-2' : 'justify-between pl-4 pr-2'}`}>
-        {!isCollapsed && (
-          <button
-            type="button"
-            onClick={() => navigate('portal')}
-            className="flex items-center cursor-pointer"
-            title="Ir para o Início"
-          >
-            <img src={logoImg} alt="Grupo ACLF Empreendimentos" className="h-7 w-auto object-contain" />
-          </button>
-        )}
+      <div className="relative flex items-center justify-end shrink-0 h-14 pr-2.5">
+        {/* A logo entra e sai deslizando; a área recorta o que passa da barra */}
+        <div className="absolute inset-y-0 left-0 right-[52px] overflow-hidden">
+          <MotionConfig reducedMotion="user">
+            <AnimatePresence initial={false}>
+              {(isMobile ? mobileOpen : !isCollapsed) && (
+                <motion.button
+                  key="logo"
+                  type="button"
+                  onClick={() => navigate('portal')}
+                  initial={{ opacity: 0, x: -28, scale: 0.85 }}
+                  animate={{ opacity: 1, x: 0, scale: 1, transition: { duration: 0.35, delay: 0.1, ease: 'easeOut' } }}
+                  exit={{ opacity: 0, x: -28, scale: 0.85, transition: { duration: 0.22, ease: 'easeIn' } }}
+                  className="absolute inset-y-0 left-4 flex items-center cursor-pointer origin-left"
+                  title="Ir para o Início"
+                >
+                  <img src={logoImg} alt="Grupo ACLF Empreendimentos" className="h-7 w-auto max-w-none object-contain" />
+                </motion.button>
+              )}
+            </AnimatePresence>
+          </MotionConfig>
+        </div>
         {!isMobile && (
           <button
             type="button"
@@ -327,7 +339,7 @@ export default function Header({
       {/* ---------- DESKTOP: barra lateral fixa ---------- */}
       <aside
         id="sgi-header"
-        className={`hidden md:block sticky top-0 h-screen shrink-0 bg-[#f9f9f9] border-r border-slate-200/80 z-40 print:hidden transition-[width] duration-200 ${
+        className={`hidden md:block sticky top-0 h-screen shrink-0 bg-[#f9f9f9] border-r border-slate-200/80 z-40 print:hidden transition-[width] duration-300 ease-in-out ${
           collapsed ? 'w-[60px]' : 'w-[260px]'
         }`}
       >

@@ -24,14 +24,23 @@ import {
   X,
   Calendar,
   CheckCircle2,
-  Target
+  Target,
+  ClipboardList,
+  Columns3,
+  LayoutGrid,
 } from 'lucide-react';
 import { Usuario, Obra, Perfil, RAC } from '../types';
 import { INITIAL_SGI_RECORDS, SgiRecord, MocFormData, emptyMocForm, getPipeline, isDoneStatus, normalizeSgiRecords } from '../data/mockSgiModules';
+import UnderlineTabs from './UnderlineTabs';
+import PageHeader from './PageHeader';
+import * as db from '../lib/db';
 import MocForm from './MocForm';
+import MocPdfButton from './MocPdfButton';
 import logoImg from '../../img/logo_aclf_horizontal_cor.png';
 
 interface SgiHubProps {
+  /** Saudação exibida no título da tela inicial */
+  greeting: string;
   currentUser: Usuario;
   userProfile: Perfil | undefined;
   obras: Obra[];
@@ -43,6 +52,7 @@ interface SgiHubProps {
 }
 
 export default function SgiHub({ 
+  greeting,
   currentUser, 
   userProfile, 
   obras, 
@@ -108,18 +118,24 @@ export default function SgiHub({
     return currentUser.obraId;
   });
 
-  // Database of entries saved in LocalStorage with seed fallbacks
-  const [sgiRecords, setSgiRecords] = useState<SgiRecord[]>(() => {
+  // Registros do SGI (Gestão de Mudança / Mapeamento) — gravados no Supabase (schema plataforma_rac_sgi)
+  const [sgiRecords, setSgiRecords] = useState<SgiRecord[]>([]);
+  const sgiRecordsRef = React.useRef<SgiRecord[]>([]);
+
+  const loadSgiRecords = async () => {
     try {
-      const stored = localStorage.getItem('sgi_modules_records');
-      const base: SgiRecord[] = stored ? JSON.parse(stored) : INITIAL_SGI_RECORDS;
-      const normalized = normalizeSgiRecords(base);
-      localStorage.setItem('sgi_modules_records', JSON.stringify(normalized));
-      return normalized;
-    } catch {
-      return normalizeSgiRecords(INITIAL_SGI_RECORDS);
+      const list = normalizeSgiRecords(await db.fetchSgiRecords());
+      sgiRecordsRef.current = list;
+      setSgiRecords(list);
+    } catch (e) {
+      console.error(e);
+      alert(e instanceof Error ? e.message : 'Erro ao carregar os registros do SGI.');
     }
-  });
+  };
+
+  useEffect(() => {
+    loadSgiRecords();
+  }, []);
 
   // State for active input forms
   const [formData, setFormData] = useState({
@@ -134,14 +150,16 @@ export default function SgiHub({
 
   const [notification, setNotification] = useState<string | null>(null);
 
-  // Auto-sync database changes to local storage
+  // Atualiza a tela na hora e grava as alterações no banco
   const saveRecords = (newList: SgiRecord[]) => {
+    const prev = sgiRecordsRef.current;
+    sgiRecordsRef.current = newList;
     setSgiRecords(newList);
-    try {
-      localStorage.setItem('sgi_modules_records', JSON.stringify(newList));
-    } catch (e) {
-      console.error("Error saving SGI records:", e);
-    }
+    db.syncSgiRecords(prev, newList).catch(e => {
+      console.error(e);
+      alert(e instanceof Error ? e.message : 'Erro ao salvar no banco de dados.');
+      loadSgiRecords();
+    });
   };
 
   // Restrict data selection strictly based on activeObraId!
@@ -160,7 +178,8 @@ export default function SgiHub({
   // ---------- Gestão de Mudança: formulário FORM.92 ----------
   const [editingMocId, setEditingMocId] = useState<string | null>(null);
   const [mocFormKey, setMocFormKey] = useState(0); // força remontar o formulário (limpar)
-  useEffect(() => { setEditingMocId(null); }, [activeModule]);
+  const [lastSentMoc, setLastSentMoc] = useState<MocFormData | null>(null); // oferece o PDF logo após o envio
+  useEffect(() => { setEditingMocId(null); setLastSentMoc(null); }, [activeModule, activeObraId]);
 
   const editingMoc = editingMocId ? sgiRecords.find(r => r.id === editingMocId) : undefined;
   const mocInitialData = (rec?: SgiRecord): MocFormData | undefined => {
@@ -219,6 +238,7 @@ export default function SgiHub({
     };
     saveRecords([newRecord, ...sgiRecords]);
     setMocFormKey(k => k + 1);
+    if (!isSgiAdmin) setLastSentMoc(data);
     if (isSgiAdmin) {
       setNotification('Solicitação de mudança registrada com sucesso!');
       setActiveSubTab('movements');
@@ -342,7 +362,7 @@ export default function SgiHub({
   const getModuleTitle = () => {
     switch (activeModule) {
       case 'rac': return 'Relatório de Ação Corretiva (RAC)';
-      case 'mudanca': return 'Gestão de Mudança (MOC)';
+      case 'mudanca': return 'Gestão de Mudança';
       case 'processo_fluxo': return 'Fluxo de Processo';
       case 'processo_riscos': return 'Gestão de Riscos (SGR)';
       case 'processo_oportunidades': return 'Gestão de Oportunidades';
@@ -350,6 +370,25 @@ export default function SgiHub({
       case 'processo_acoes': return 'Ações de Melhoria';
       default: return '';
     }
+  };
+
+  const MODULE_ICON: Record<string, React.ElementType> = {
+    rac: AlertTriangle,
+    mudanca: RefreshCw,
+    processo_fluxo: GitBranch,
+    processo_riscos: ShieldAlert,
+    processo_oportunidades: Compass,
+    processo_indicadores: BarChart3,
+    processo_acoes: CheckSquare
+  };
+  const MODULE_ICON_COLOR: Record<string, string> = {
+    rac: 'text-amber-500',
+    mudanca: 'text-cyan-600',
+    processo_fluxo: 'text-indigo-500',
+    processo_riscos: 'text-rose-500',
+    processo_oportunidades: 'text-teal-500',
+    processo_indicadores: 'text-emerald-500',
+    processo_acoes: 'text-purple-500'
   };
 
   const getModuleIcon = (mod: string) => {
@@ -381,16 +420,11 @@ export default function SgiHub({
       {/* ------------------- CARD SELECTION HUB ------------------- */}
       {currentScreen === 'hub' && (
         <div className="space-y-6" id="hub-main-screen">
-          <div className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-4">
-            <div className="text-left">
-              <h1 className="text-2xl sm:text-[28px] font-extrabold text-slate-900 tracking-tight">
-                Portal SGI
-              </h1>
-              <p className="text-slate-500 text-sm mt-1">
-                Escolha um módulo para dar andamento às requisições da obra.
-              </p>
-            </div>
-            
+          <PageHeader
+            icon={LayoutGrid}
+            caption="Grupo ACLF • Portal SGI"
+            title={greeting}
+            actions={
             <button
               onClick={() => setIsReportOpen(true)}
               className="bg-white hover:bg-[#1b4324]/[0.04] text-slate-800 shrink-0 shadow-[0_1px_2px_rgba(15,23,42,0.04)] border border-slate-200 hover:border-[#1b4324]/40 text-sm font-semibold px-3.5 py-2 rounded-xl flex items-center justify-center gap-2 transition-all cursor-pointer"
@@ -400,7 +434,8 @@ export default function SgiHub({
               <Printer className="h-4 w-4 text-[#1b4324]" />
               <span>Gerar PDF Consolidado</span>
             </button>
-          </div>
+            }
+          />
 
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
             {/* Card 1: DASHBOARD (KPIs / Analytical) */}
@@ -472,7 +507,7 @@ export default function SgiHub({
                 </div>
                 <div className="space-y-1">
                   <h3 className="text-[17px] font-bold text-slate-900 group-hover:text-[#1b4324] tracking-tight transition-colors">
-                    Gestão de Mudanças (MOC)
+                    Gestão de Mudanças
                   </h3>
                   <p className="text-xs text-slate-500 leading-relaxed">
                     Protocolo padronizado para alteração física, operacional ou regulatória. Cadastro de impactos técnicos, comitê de aprovação e esteiras de acompanhamento.
@@ -480,7 +515,7 @@ export default function SgiHub({
                 </div>
               </div>
               <div className="bg-[#1b4324]/5 px-6 py-3.5 border-t border-slate-100 flex justify-between items-center text-sm font-semibold text-[#1b4324] group-hover:bg-[#1b4324] group-hover:text-white transition-all">
-                <span>Acessar Módulo MOC</span>
+                <span>Acessar Gestão de Mudanças</span>
                 <ChevronRight className="h-4 w-4 group-hover:translate-x-1 transition-transform" />
               </div>
             </div>
@@ -518,17 +553,11 @@ export default function SgiHub({
       {/* ------------------- PROCESS MAPPING ACCUMULATOR SUBMENU ------------------- */}
       {currentScreen === 'mapeamento_menu' && (
         <div className="space-y-6" id="mapeamento-aggregator-deck">
-          <div>
-            <button
-              onClick={() => setCurrentScreen('hub')}
-              className="inline-flex items-center gap-1.5 bg-[#1b4324] hover:bg-[#245a30] text-white text-sm font-semibold pl-2.5 pr-3.5 py-1.5 rounded-xl shadow-sm hover:shadow cursor-pointer transition-all group mb-3"
-            >
-              <ArrowLeft className="h-4 w-4 text-white group-hover:-translate-x-0.5 transition-transform" />
-              Voltar
-            </button>
-            <h1 className="text-2xl sm:text-[28px] font-extrabold text-slate-900 tracking-tight">Mapeamento de Processo</h1>
-            <p className="text-slate-500 text-sm mt-1">Fluxos, riscos, oportunidades, indicadores e ações de melhoria.</p>
-          </div>
+          <PageHeader
+            icon={Layers}
+            title="Mapeamento de Processo"
+            onBack={() => setCurrentScreen('hub')}
+          />
 
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
             {/* 1. Fluxo */}
@@ -629,28 +658,23 @@ export default function SgiHub({
         <div className="space-y-6" id="sgi-base-module-view">
           
           {/* Header Bar */}
-          <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
-            <div className="flex items-center gap-3">
-              <div className="flex items-center gap-3">
-                <div className="w-11 h-11 flex items-center justify-center bg-[#1b4324]/[0.07] rounded-xl">
-                  {getModuleIcon(activeModule)}
-                </div>
-                <div>
-                  <div className="flex items-center space-x-2">
-                    <span className="text-xs font-semibold text-slate-400">Portal SGI</span>
-                    {activeModule === 'rac' && (
-                      <span className="bg-amber-50 text-amber-700 ring-1 ring-amber-200 text-[10px] font-semibold rounded-full px-1.5 py-px">Integrado</span>
-                    )}
-                  </div>
-                  <h1 className="text-2xl font-extrabold text-slate-900 tracking-tight leading-tight">
-                    {getModuleTitle()}
-                  </h1>
-                </div>
-              </div>
-            </div>
-
-            {/* Header action buttons */}
-            <div className="flex flex-wrap items-center gap-2">
+          <PageHeader
+            icon={MODULE_ICON[activeModule] || Layers}
+            iconClassName={MODULE_ICON_COLOR[activeModule] || 'text-slate-500'}
+            title={getModuleTitle()}
+            badge={activeModule === 'rac' ? (
+              <span className="bg-amber-50 text-amber-700 ring-1 ring-amber-200 text-[10px] font-semibold rounded-full px-1.5 py-px">Integrado</span>
+            ) : undefined}
+            onBack={() => {
+              if (activeModule === 'rac' || activeModule === 'mudanca') {
+                setCurrentScreen('hub');
+              } else {
+                setCurrentScreen('mapeamento_menu');
+              }
+              setActiveModule(null);
+            }}
+            actions={
+              <>
               {/* Seletor de obra (apenas perfis com acesso a todas as obras) */}
               {!isObraLocked && (
                 <label className="flex items-center gap-1.5 bg-white border border-slate-200 hover:border-[#1b4324]/40 rounded-xl pl-3 pr-1 py-1 text-sm shadow-[0_1px_2px_rgba(15,23,42,0.04)] transition-colors" title="Obra cujos registros estão sendo exibidos">
@@ -677,22 +701,9 @@ export default function SgiHub({
                   <span>Ver Dashboard SGI</span>
                 </button>
               )}
-              <button 
-                onClick={() => {
-                  if (activeModule === 'rac' || activeModule === 'mudanca') {
-                    setCurrentScreen('hub');
-                  } else {
-                    setCurrentScreen('mapeamento_menu');
-                  }
-                  setActiveModule(null);
-                }}
-                className="inline-flex items-center gap-1.5 bg-[#1b4324] hover:bg-[#245a30] text-white text-sm font-semibold pl-2.5 pr-3.5 py-1.5 rounded-xl shadow-sm hover:shadow cursor-pointer transition-all group"
-              >
-                <ArrowLeft className="h-4 w-4 text-white group-hover:-translate-x-0.5 transition-transform" />
-                Voltar
-              </button>
-            </div>
-          </div>
+              </>
+            }
+          />
 
           {/* SGI SUB-TAB NAVIGATION ARCHITECTURE (THE THREE CONCEPTS) */}
           {restrictToForm ? (
@@ -701,40 +712,17 @@ export default function SgiHub({
               Formulário de Gestão de Mudança
             </h2>
           ) : (
-          <div className="flex gap-1 bg-slate-100 p-1 rounded-xl max-w-md" id="subtab-deck">
-            <button
-              onClick={() => setActiveSubTab('form')}
-              className={`flex-1 text-center py-2 text-sm font-semibold rounded-lg transition-all cursor-pointer ${
-                currentSubTab === 'form'
-                  ? 'bg-white text-[#1b4324] shadow-sm'
-                  : 'text-slate-500 hover:text-slate-800'
-              }`}
-            >
-              Formulários
-            </button>
-            {!restrictToForm && (<>
-            <button
-              onClick={() => setActiveSubTab('movements')}
-              className={`flex-1 text-center py-2 text-sm font-semibold rounded-lg transition-all cursor-pointer ${
-                currentSubTab === 'movements'
-                  ? 'bg-white text-[#1b4324] shadow-sm'
-                  : 'text-slate-500 hover:text-slate-800'
-              }`}
-            >
-              Movimentações
-            </button>
-            <button
-              onClick={() => setActiveSubTab('dashboard')}
-              className={`flex-1 text-center py-2 text-sm font-semibold rounded-lg transition-all cursor-pointer ${
-                currentSubTab === 'dashboard'
-                  ? 'bg-white text-[#1b4324] shadow-sm'
-                  : 'text-slate-500 hover:text-slate-800'
-              }`}
-            >
-              Indicadores
-            </button>
-            </>)}
-          </div>
+          <UnderlineTabs
+            layoutId="sgi-subtab-underline"
+            idPrefix="subtab-"
+            active={currentSubTab}
+            onChange={setActiveSubTab}
+            tabs={[
+              { id: 'form', label: 'Formulários', icon: ClipboardList },
+              { id: 'movements', label: 'Movimentações', icon: Columns3 },
+              { id: 'dashboard', label: 'Indicadores', icon: BarChart3 }
+            ]}
+          />
           )}
 
           {/* ------------------- AREA 1 (MOC): FORMULÁRIO FORM.92 ------------------- */}
@@ -743,6 +731,12 @@ export default function SgiHub({
               {editingMoc && (
                 <div className="mb-4 bg-sky-50 ring-1 ring-sky-200 text-sky-900 rounded-xl px-4 py-2.5 text-sm">
                   Editando a mudança <strong>#{editingMoc.id}</strong> — {editingMoc.title}
+                </div>
+              )}
+              {!editingMoc && lastSentMoc && (
+                <div className="mb-4 bg-emerald-50 ring-1 ring-emerald-200 text-emerald-900 rounded-xl px-4 py-2.5 text-sm flex flex-wrap items-center justify-between gap-3">
+                  <span>Solicitação enviada: <strong>{lastSentMoc.titulo}</strong></span>
+                  <MocPdfButton data={lastSentMoc} />
                 </div>
               )}
               <React.Fragment key={editingMoc ? editingMoc.id : `novo-${mocFormKey}`}>
@@ -1481,7 +1475,7 @@ export default function SgiHub({
                       Escopo Analisado: <strong className="text-slate-900 border-b-2 border-[#1b4324] pb-0.5">{reportObraName}</strong>
                     </p>
                     <p className="text-[10.5px] text-slate-400 max-w-xl mx-auto leading-relaxed pt-2">
-                      Este compêndio oficial reúne e sintetiza todo o histórico de desvios da qualidade e de engenharia organizados nas frentes de Relatório de Ação Corretiva (RAC), Gestão de Mudança Operacional (MOC) e Mapeamentos Técnicos e Gestores.
+                      Este compêndio oficial reúne e sintetiza todo o histórico de desvios da qualidade e de engenharia organizados nas frentes de Relatório de Ação Corretiva (RAC), Gestão de Mudança Operacional e Mapeamentos Técnicos e Gestores.
                     </p>
                   </div>
 
@@ -1540,7 +1534,7 @@ export default function SgiHub({
                       {/* MOC summary box */}
                       <div className="bg-cyan-50/50 border border-cyan-200 rounded-xl p-4 space-y-4">
                         <div className="flex justify-between items-center pb-2 border-b border-cyan-800/10">
-                          <span className="text-[10px] font-black uppercase text-cyan-800 font-sans">Módulo MOC</span>
+                          <span className="text-[10px] font-black uppercase text-cyan-800 font-sans">Gestão de Mudança</span>
                           <span className="bg-cyan-600 text-white px-2 py-0.5 rounded text-[8.5px] font-mono font-bold">MUDANÇAS</span>
                         </div>
                         <div className="grid grid-cols-2 gap-2 text-center">
@@ -1728,7 +1722,7 @@ export default function SgiHub({
                   {/* SECTION 3: MOC GESTÃO DE MUDANÇAS */}
                   <div className="space-y-4 text-left page-break">
                     <div className="border-b-2 border-slate-200 pb-2 flex justify-between items-center">
-                      <span className="text-xs uppercase font-black tracking-wider text-slate-800 font-sans">03. Gestão de Mudanças Operacionais (MOC)</span>
+                      <span className="text-xs uppercase font-black tracking-wider text-slate-800 font-sans">03. Gestão de Mudanças Operacionais</span>
                       <span className="text-[10px] text-slate-400 font-bold">{reportMocs.length} Registros</span>
                     </div>
 
@@ -1741,7 +1735,7 @@ export default function SgiHub({
                         <table className="min-w-full divide-y divide-slate-200 text-left text-xs bg-white">
                           <thead className="bg-slate-50 text-slate-500 font-black uppercase text-[9px] tracking-wider">
                             <tr>
-                              <th className="px-4 py-2.5">Código MOC</th>
+                              <th className="px-4 py-2.5">Código</th>
                               <th className="px-4 py-2.5">Objeto / Título da Mudança Humilde</th>
                               <th className="px-4 py-2.5">Impacto Principal</th>
                               <th className="px-4 py-2.5">Responsável</th>

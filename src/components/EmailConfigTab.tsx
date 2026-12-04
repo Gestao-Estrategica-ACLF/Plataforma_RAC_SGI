@@ -31,6 +31,7 @@ import {
 } from 'lucide-react';
 import { EmailConfig, RAC } from '../types';
 import { DEFAULT_EMAIL_CONFIG, getStoredEmailConfig, saveStoredEmailConfig } from '../data/emailConfig';
+import UnderlineTabs from './UnderlineTabs';
 
 export interface TestEmailReceipt {
   messageId: string;
@@ -475,43 +476,16 @@ ${config.introMessage}
       )}
 
       {/* Tabs navigation for this section */}
-      <div className="flex border-b border-slate-200 bg-white p-1 rounded-lg shadow-xs">
-        <button
-          onClick={() => setActiveSubTab('layout')}
-          className={`flex-1 py-2.5 px-4 text-center text-xs font-bold uppercase tracking-wider transition-all rounded-md flex items-center justify-center space-x-2 ${
-            activeSubTab === 'layout' 
-              ? 'bg-[#1b4324] text-white shadow-xs' 
-              : 'text-slate-600 hover:text-[#1b4324] hover:bg-slate-50'
-          }`}
-        >
-          <Type className="h-4 w-4" />
-          <span>1. Desenho do Layout & Conteúdo</span>
-        </button>
-
-        <button
-          onClick={() => setActiveSubTab('server')}
-          className={`flex-1 py-2.5 px-4 text-center text-xs font-bold uppercase tracking-wider transition-all rounded-md flex items-center justify-center space-x-2 ${
-            activeSubTab === 'server' 
-              ? 'bg-[#1b4324] text-white shadow-xs' 
-              : 'text-slate-600 hover:text-[#1b4324] hover:bg-slate-50'
-          }`}
-        >
-          <Server className="h-4 w-4" />
-          <span>2. Servidor SMTP, Portas & Disparo</span>
-        </button>
-
-        <button
-          onClick={() => setActiveSubTab('preview')}
-          className={`flex-1 py-2.5 px-4 text-center text-xs font-bold uppercase tracking-wider transition-all rounded-md flex items-center justify-center space-x-2 ${
-            activeSubTab === 'preview' 
-              ? 'bg-[#1b4324] text-white shadow-xs' 
-              : 'text-slate-600 hover:text-[#1b4324] hover:bg-slate-50'
-          }`}
-        >
-          <Eye className="h-4 w-4" />
-          <span>3. Pré-visualização do E-mail</span>
-        </button>
-      </div>
+      <UnderlineTabs
+        layoutId="email-subtab-underline"
+        active={activeSubTab}
+        onChange={setActiveSubTab}
+        tabs={[
+          { id: 'layout', label: 'Layout e conteúdo', icon: Type },
+          { id: 'server', label: 'Servidor SMTP e disparo', icon: Server },
+          { id: 'preview', label: 'Pré-visualização', icon: Eye }
+        ]}
+      />
 
       {/* SUB-TAB 1: DESENHO DO LAYOUT E CONTEÚDO */}
       {activeSubTab === 'layout' && (

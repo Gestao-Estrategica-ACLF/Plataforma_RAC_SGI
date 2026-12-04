@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { Usuario, Obra, Perfil } from '../types';
+import { SECTORS } from '../data/mockData';
 import logoImg from '../../img/logo_aclf_vertical_cor.png';
 import logoContorno from '../../img/logo_aclf_simbolo_contorno.png';
 import { 
@@ -48,7 +48,7 @@ const FEATURE_SLIDES = [
   },
   {
     icon: RefreshCw,
-    tag: 'MOC',
+    tag: 'Mudanças',
     title: 'Gestão de Mudanças',
     text: 'Solicite alterações físicas, operacionais ou regulatórias pelo formulário. A equipe SGI acompanha cada mudança em um kanban, da abertura até a verificação de eficácia.',
     bullets: ['Abertas → Aguardando Aprovação', 'Em Execução → Concluídas', 'Aguardando Eficácia']
@@ -77,13 +77,84 @@ const FEATURE_SLIDES = [
 ];
 
 interface LoginProps {
-  usuarios: Usuario[];
-  obras: Obra[];
-  perfis: Perfil[];
-  onLoginSuccess: (user: Usuario) => void;
+  /** Faz o login no Supabase Auth e carrega a sessão; lança erro com mensagem amigável */
+  onLogin: (email: string, password: string) => Promise<void>;
+  onForgotPassword: (email: string) => Promise<void>;
+  /** Mensagem vinda do App (ex: e-mail não liberado no sistema) */
+  externalError?: string | null;
+  /** Cria a conta no Supabase; lança erro (ex: e-mail já existente) */
+  onSignUp: (dados: { nome: string; email: string; senha: string; setor: string }) => Promise<{ precisaConfirmarEmail: boolean }>;
+  onResendConfirmation: (email: string) => Promise<void>;
 }
 
-export default function Login({ usuarios, obras, perfis, onLoginSuccess }: LoginProps) {
+export default function Login({ onLogin, onForgotPassword, externalError, onSignUp, onResendConfirmation }: LoginProps) {
+  const [resending, setResending] = useState(false);
+  // ---------- Criar conta ----------
+  // O link .../#criar-conta abre direto o cadastro
+  const [mode, setMode] = useState<'login' | 'signup'>(() => (window.location.hash === '#criar-conta' ? 'signup' : 'login'));
+  const [suNome, setSuNome] = useState('');
+  const [suEmail, setSuEmail] = useState('');
+  const [suSenha, setSuSenha] = useState('');
+  const [suSenha2, setSuSenha2] = useState('');
+  const [suSetor, setSuSetor] = useState('');
+  const [suShowPw, setSuShowPw] = useState(false);
+  const [suError, setSuError] = useState<string | null>(null);
+  const [suSuccess, setSuSuccess] = useState<string | null>(null);
+  const [suSubmitting, setSuSubmitting] = useState(false);
+
+  const switchMode = (m: 'login' | 'signup') => {
+    setMode(m);
+    setSuError(null);
+    setErrorMessage(null);
+  };
+
+  const handleSignUp = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSuError(null);
+    const email = suEmail.trim().toLowerCase();
+    if (!suNome.trim() || !email || !suSenha || !suSetor) {
+      setSuError('Preencha nome, e-mail, senha e setor.');
+      return;
+    }
+    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) {
+      setSuError('Informe um e-mail válido.');
+      return;
+    }
+    if (!email.endsWith('@aclf.com.br')) {
+      setSuError('O cadastro é permitido apenas para e-mails corporativos @aclf.com.br.');
+      return;
+    }
+    if (suSenha.length < 6) {
+      setSuError('A senha precisa ter pelo menos 6 caracteres.');
+      return;
+    }
+    if (suSenha !== suSenha2) {
+      setSuError('As senhas não conferem.');
+      return;
+    }
+    setSuSubmitting(true);
+    try {
+      const { precisaConfirmarEmail } = await onSignUp({ nome: suNome, email, senha: suSenha, setor: suSetor });
+      const isSgi = suSetor.toUpperCase() === 'SGI';
+      setSuSuccess(
+        (precisaConfirmarEmail ? `Conta criada! Enviamos um link de confirmação para ${email}. Confirme o e-mail antes de entrar. ` : 'Conta criada! ') +
+          (isSgi
+            ? 'Como você selecionou o setor SGI (administrador), seu acesso ficará pendente até alguém da equipe de SGI aprovar.'
+            : 'Depois disso, é só entrar com seu e-mail e senha.')
+      );
+      setUsername(email);
+      setPassword('');
+      setSuNome('');
+      setSuSenha('');
+      setSuSenha2('');
+      setSuSetor('');
+      setMode('login');
+    } catch (err) {
+      setSuError(err instanceof Error ? err.message : 'Não foi possível criar a conta.');
+    } finally {
+      setSuSubmitting(false);
+    }
+  };
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -102,34 +173,46 @@ export default function Login({ usuarios, obras, perfis, onLoginSuccess }: Login
     return () => clearInterval(timer);
   }, [slideIndex]);
 
-  const handleLoginSubmit = (e: React.FormEvent) => {
+  const [submitting, setSubmitting] = useState(false);
+  const shownError = errorMessage || externalError || null;
+
+  const handleLoginSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!username || !password) {
-      setErrorMessage('Por favor, digite as credenciais de acesso.');
+      setErrorMessage('Por favor, digite seu e-mail e senha.');
       return;
     }
-
-    // Support both direct username ("sgi") and email format ("sgi@aclf.com.br")
-    const cleanUsername = username.toLowerCase().trim().split('@')[0];
-
-    const matchedUser = usuarios.find(
-      u => u.username.toLowerCase() === cleanUsername && u.password === password
-    );
-
-    if (matchedUser) {
-      setErrorMessage(null);
-      onLoginSuccess(matchedUser);
-    } else {
-      setErrorMessage('Acesso negado. Usuário ou senha incorreta.');
+    if (!username.includes('@')) {
+      setErrorMessage('Digite seu e-mail completo (ex: nome@aclf.com.br).');
+      return;
+    }
+    setSubmitting(true);
+    setErrorMessage(null);
+    try {
+      await onLogin(username, password);
+    } catch (err) {
+      setErrorMessage(err instanceof Error ? err.message : 'Não foi possível entrar.');
+    } finally {
+      setSubmitting(false);
     }
   };
 
-  const handleQuickLogin = (usr: Usuario) => {
-    onLoginSuccess(usr);
+  const handleForgot = async () => {
+    if (!username.includes('@')) {
+      setErrorMessage('Digite seu e-mail no campo acima e clique novamente em "Esqueci minha senha".');
+      return;
+    }
+    try {
+      await onForgotPassword(username);
+      setErrorMessage(null);
+      alert(`Enviamos um link de redefinição de senha para ${username}.`);
+    } catch (err) {
+      setErrorMessage(err instanceof Error ? err.message : 'Não foi possível enviar o e-mail.');
+    }
   };
 
   return (
-    <div id="login-root-container" className="min-h-screen bg-slate-50 flex flex-col md:flex-row leading-normal font-sans antialiased overflow-x-hidden">
+    <div id="login-root-container" className="min-h-screen md:h-screen md:overflow-hidden bg-slate-50 flex flex-col md:flex-row leading-normal font-sans antialiased overflow-x-hidden">
       
       {/* Dynamic SVG color matrix filter to eliminate white background from JPEG logos on dark screens */}
       <svg width="0" height="0" style={{ position: 'absolute', width: 0, height: 0 }} aria-hidden="true">
@@ -146,34 +229,175 @@ export default function Login({ usuarios, obras, perfis, onLoginSuccess }: Login
       </svg>
       
       {/* LEFT SIDE PANEL: CLEAN CORPORATE LOGIN FORM (WHITE BACKGROUND LIKE THE SCREENSHOT) */}
-      <div className="w-full md:w-[45%] lg:w-[42%] bg-white p-8 md:p-12 lg:p-16 flex flex-col justify-between shrink-0 relative">
+      <div className="w-full md:w-[45%] lg:w-[42%] bg-white px-6 py-6 md:px-10 lg:px-14 flex flex-col justify-center md:h-screen md:overflow-y-auto shrink-0 relative">
         {/* Top Logo / Branding Area */}
-        <div className="space-y-12">
+        <div className="space-y-6 w-full max-w-md mx-auto">
           <div className="flex flex-col items-center text-center">
             {/* Logo Marca Identical to the PDF Attachment */}
-            <div className="flex items-center justify-center select-none font-sans w-full max-w-xs mx-auto p-4 bg-slate-50/50 rounded-2xl border border-slate-100/80 mb-2 transition-all duration-200 shadow-xs">
-              <img src={logoImg} alt="Grupo ACLF" className="h-[85px] md:h-[95px] lg:h-[105px] w-auto object-contain shrink-0 max-w-full" />
+            <div className="flex items-center justify-center select-none font-sans w-fit mx-auto px-5 py-3 bg-slate-50/50 rounded-2xl border border-slate-100/80 transition-all duration-200 shadow-xs">
+              <img src={logoImg} alt="Grupo ACLF" className={`${mode === 'signup' ? 'h-[48px]' : 'h-[64px] lg:h-[72px]'} w-auto object-contain shrink-0 max-w-full transition-all duration-300`} />
             </div>
             {/* Caption Text */}
-            <p className="text-[11px] font-black tracking-[0.2em] text-[#406c3a] uppercase font-mono mt-4">
+            <p className="text-[10px] font-black tracking-[0.2em] text-[#406c3a] uppercase font-mono mt-3">
               DEPARTAMENTO DE SGI <span className="mx-1.5">•</span> CONTROLE DE QUALIDADE
             </p>
           </div>
 
           {/* Form wrapper */}
-          <div className="space-y-8">
+          <div className="space-y-4">
             
-            {errorMessage && (
-              <div className="p-4 bg-red-50 border border-red-200 text-red-800 rounded-xl text-sm font-semibold flex items-center space-x-2.5 animate-pulse">
-                <Info className="h-4.5 w-4.5 text-red-600 shrink-0" />
-                <span>{errorMessage}</span>
+            {mode === 'login' && suSuccess && (
+              <div className="p-3 bg-emerald-50 border border-emerald-200 text-emerald-800 rounded-xl text-xs font-semibold flex items-start gap-2.5">
+                <CheckCircle className="h-4.5 w-4.5 text-emerald-600 shrink-0 mt-0.5" />
+                <span>{suSuccess}</span>
               </div>
             )}
 
-            <form className="space-y-6" onSubmit={handleLoginSubmit}>
+            {mode === 'login' && shownError && (
+              <div className="p-3 bg-red-50 border border-red-200 text-red-800 rounded-xl text-xs font-semibold flex items-center space-x-2.5">
+                <Info className="h-4.5 w-4.5 text-red-600 shrink-0" />
+                <span className="flex-1">
+                  {shownError}
+                  {/não confirmado/i.test(shownError) && (
+                    <button
+                      type="button"
+                      disabled={resending}
+                      onClick={async () => {
+                        setResending(true);
+                        try {
+                          await onResendConfirmation(username);
+                          setErrorMessage(null);
+                          setSuSuccess(`Reenviamos o link de confirmação para ${username.trim().toLowerCase()}. Confira também o Lixo Eletrônico.`);
+                        } catch (err) {
+                          setErrorMessage(err instanceof Error ? err.message : 'Não foi possível reenviar.');
+                        } finally {
+                          setResending(false);
+                        }
+                      }}
+                      className="block mt-1.5 font-extrabold text-red-800 underline hover:no-underline cursor-pointer disabled:opacity-50"
+                    >
+                      {resending ? 'Reenviando...' : 'Reenviar e-mail de confirmação'}
+                    </button>
+                  )}
+                </span>
+              </div>
+            )}
+
+            {mode === 'signup' ? (
+              <form className="space-y-3" onSubmit={handleSignUp}>
+                <div>
+                  <h2 className="text-lg font-extrabold text-slate-900 tracking-tight">Criar conta</h2>
+                  <p className="text-xs text-slate-500">Use seu e-mail corporativo @aclf.com.br.</p>
+                </div>
+
+                {suError && (
+                  <div className="p-3 bg-red-50 border border-red-200 text-red-800 rounded-xl text-xs font-semibold flex items-start gap-2.5">
+                    <Info className="h-4.5 w-4.5 text-red-600 shrink-0 mt-0.5" />
+                    <span>{suError}</span>
+                  </div>
+                )}
+
+                <div className="space-y-1">
+                  <label className="text-xs font-bold text-slate-700 block uppercase tracking-wider">Nome completo</label>
+                  <div className="relative">
+                    <User className="h-4.5 w-4.5 text-slate-400 absolute left-4 top-1/2 -translate-y-1/2 pointer-events-none" />
+                    <input
+                      type="text"
+                      value={suNome}
+                      onChange={e => setSuNome(e.target.value)}
+                      placeholder="Seu nome"
+                      autoComplete="name"
+                      className="block w-full pl-11 pr-4 py-2.5 bg-slate-50 focus:bg-white border border-slate-200 rounded-xl text-base text-slate-800 placeholder-slate-400 font-semibold focus:outline-none focus:ring-2 focus:ring-[#1b4324]/10 focus:border-[#1b4324] transition-all"
+                    />
+                  </div>
+                </div>
+
+                <div className="space-y-1">
+                  <label className="text-xs font-bold text-slate-700 block uppercase tracking-wider">E-mail</label>
+                  <div className="relative">
+                    <Mail className="h-4.5 w-4.5 text-slate-400 absolute left-4 top-1/2 -translate-y-1/2 pointer-events-none" />
+                    <input
+                      type="email"
+                      value={suEmail}
+                      onChange={e => setSuEmail(e.target.value)}
+                      placeholder="nome@aclf.com.br"
+                      autoComplete="email"
+                      className="block w-full pl-11 pr-4 py-2.5 bg-slate-50 focus:bg-white border border-slate-200 rounded-xl text-base text-slate-800 placeholder-slate-400 font-semibold focus:outline-none focus:ring-2 focus:ring-[#1b4324]/10 focus:border-[#1b4324] transition-all"
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div className="space-y-1">
+                    <label className="text-xs font-bold text-slate-700 block uppercase tracking-wider">Senha</label>
+                    <div className="relative">
+                      <Lock className="h-4.5 w-4.5 text-slate-400 absolute left-4 top-1/2 -translate-y-1/2 pointer-events-none" />
+                      <input
+                        type={suShowPw ? 'text' : 'password'}
+                        value={suSenha}
+                        onChange={e => setSuSenha(e.target.value)}
+                        placeholder="Mín. 6 dígitos"
+                        autoComplete="new-password"
+                        className="block w-full pl-11 pr-10 py-2.5 bg-slate-50 focus:bg-white border border-slate-200 rounded-xl text-base text-slate-800 placeholder-slate-400 font-semibold focus:outline-none focus:ring-2 focus:ring-[#1b4324]/10 focus:border-[#1b4324] transition-all"
+                      />
+                      <button type="button" onClick={() => setSuShowPw(v => !v)} className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer" aria-label="Mostrar senha">
+                        {suShowPw ? <EyeOff className="h-4.5 w-4.5" /> : <Eye className="h-4.5 w-4.5" />}
+                      </button>
+                    </div>
+                  </div>
+                  <div className="space-y-1">
+                    <label className="text-xs font-bold text-slate-700 block uppercase tracking-wider">Confirmar senha</label>
+                    <input
+                      type={suShowPw ? 'text' : 'password'}
+                      value={suSenha2}
+                      onChange={e => setSuSenha2(e.target.value)}
+                      placeholder="Repita a senha"
+                      autoComplete="new-password"
+                      className="block w-full px-4 py-2.5 bg-slate-50 focus:bg-white border border-slate-200 rounded-xl text-base text-slate-800 placeholder-slate-400 font-semibold focus:outline-none focus:ring-2 focus:ring-[#1b4324]/10 focus:border-[#1b4324] transition-all"
+                    />
+                  </div>
+                </div>
+
+                <div className="space-y-1">
+                  <label className="text-xs font-bold text-slate-700 block uppercase tracking-wider">Setor</label>
+                  <select
+                    value={suSetor}
+                    onChange={e => setSuSetor(e.target.value)}
+                    className="block w-full px-4 py-2.5 bg-slate-50 focus:bg-white border border-slate-200 rounded-xl text-base text-slate-800 font-semibold focus:outline-none focus:ring-2 focus:ring-[#1b4324]/10 focus:border-[#1b4324] transition-all cursor-pointer"
+                  >
+                    <option value="">Selecione seu setor...</option>
+                    {SECTORS.map(s => (
+                      <option key={s} value={s}>{s}</option>
+                    ))}
+                  </select>
+                  {suSetor.toUpperCase() === 'SGI' && (
+                    <p className="text-xs text-amber-700 bg-amber-50 ring-1 ring-amber-200 rounded-lg px-3 py-2 mt-1.5">
+                      Contas do setor SGI têm acesso de administrador e precisam ser aprovadas por alguém da equipe de SGI antes do primeiro acesso.
+                    </p>
+                  )}
+                </div>
+
+                <button
+                  type="submit"
+                  disabled={suSubmitting}
+                  className="cursor-pointer w-full bg-[#1b4324] hover:bg-[#15341c] disabled:opacity-60 disabled:cursor-wait text-white py-3.5 rounded-xl text-sm font-black uppercase tracking-widest transition-all shadow-md shadow-[#1b4324]/20 flex items-center justify-center gap-2.5 mt-1"
+                >
+                  <User className="w-5 h-5 text-white/90" />
+                  <span>{suSubmitting ? 'CRIANDO CONTA...' : 'CRIAR CONTA'}</span>
+                </button>
+
+                <p className="text-center text-sm text-slate-500">
+                  Já tem conta?{' '}
+                  <button type="button" onClick={() => switchMode('login')} className="font-extrabold text-[#1b4324] hover:underline cursor-pointer">
+                    Entrar
+                  </button>
+                </p>
+              </form>
+            ) : (
+            <form className="space-y-4" onSubmit={handleLoginSubmit}>
               {/* Field 1: E-mail Corporativo */}
-              <div className="space-y-2.5">
-                <label className="text-sm font-bold text-slate-700 block uppercase tracking-wider">
+              <div className="space-y-1.5">
+                <label className="text-xs font-bold text-slate-700 block uppercase tracking-wider">
                   E-mail corporativo
                 </label>
                 <div className="relative rounded-xl shadow-xs">
@@ -185,14 +409,14 @@ export default function Login({ usuarios, obras, perfis, onLoginSuccess }: Login
                     value={username}
                     onChange={(e) => setUsername(e.target.value)}
                     placeholder="nome@aclf.com.br"
-                    className="block w-full pl-11 pr-4 py-3.5 bg-slate-50 hover:bg-slate-50/50 focus:bg-white border border-slate-200 rounded-xl text-base text-slate-850 placeholder-slate-400 font-bold focus:outline-none focus:ring-2 focus:ring-[#1b4324]/10 focus:border-[#1b4324] transition-all"
+                    className="block w-full pl-11 pr-4 py-3 bg-slate-50 hover:bg-slate-50/50 focus:bg-white border border-slate-200 rounded-xl text-base text-slate-850 placeholder-slate-400 font-bold focus:outline-none focus:ring-2 focus:ring-[#1b4324]/10 focus:border-[#1b4324] transition-all"
                   />
                 </div>
               </div>
 
               {/* Field 2: Senha de Acesso */}
-              <div className="space-y-2.5">
-                <label className="text-sm font-bold text-slate-700 block uppercase tracking-wider">
+              <div className="space-y-1.5">
+                <label className="text-xs font-bold text-slate-700 block uppercase tracking-wider">
                   Senha de Acesso
                 </label>
                 <div className="relative rounded-xl shadow-xs">
@@ -204,7 +428,7 @@ export default function Login({ usuarios, obras, perfis, onLoginSuccess }: Login
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
                     placeholder="Sua senha corporativa"
-                    className="block w-full pl-11 pr-11 py-3.5 bg-slate-50 hover:bg-slate-50/50 focus:bg-white border border-slate-200 rounded-xl text-base text-slate-850 placeholder-slate-400 font-bold focus:outline-none focus:ring-2 focus:ring-[#1b4324]/10 focus:border-[#1b4324] transition-all"
+                    className="block w-full pl-11 pr-11 py-3 bg-slate-50 hover:bg-slate-50/50 focus:bg-white border border-slate-200 rounded-xl text-base text-slate-850 placeholder-slate-400 font-bold focus:outline-none focus:ring-2 focus:ring-[#1b4324]/10 focus:border-[#1b4324] transition-all"
                   />
                   {/* Eye Toggle Icon exactly matching screenshot */}
                   <button
@@ -218,7 +442,7 @@ export default function Login({ usuarios, obras, perfis, onLoginSuccess }: Login
               </div>
 
               {/* Remind options */}
-              <div className="flex items-center justify-between text-sm pt-2">
+              <div className="flex items-center justify-between text-sm pt-1">
                 <label className="flex items-center space-x-2 font-bold text-slate-600 cursor-pointer">
                   <input
                     type="checkbox"
@@ -228,7 +452,7 @@ export default function Login({ usuarios, obras, perfis, onLoginSuccess }: Login
                   />
                   <span>Lembrar-me</span>
                 </label>
-                <a href="#forgot" onClick={(e) => { e.preventDefault(); alert('Por favor, solicite a alteração da sua senha diretamente ao departamento de SGI.'); }} className="font-extrabold text-[#1b4324] hover:underline">
+                <a href="#forgot" onClick={(e) => { e.preventDefault(); handleForgot(); }} className="font-extrabold text-[#1b4324] hover:underline">
                   Esqueci minha senha
                 </a>
               </div>
@@ -236,88 +460,27 @@ export default function Login({ usuarios, obras, perfis, onLoginSuccess }: Login
               {/* Green ENTRAR button resembling the original corporate software trigger */}
               <button
                 type="submit"
-                className="cursor-pointer w-full bg-[#1b4324] hover:bg-[#15341c] text-white py-4 rounded-xl text-sm font-black uppercase tracking-widest transition-all duration-150 shadow-md shadow-[#1b4324]/20 flex items-center justify-center space-x-2.5 mt-8"
+                disabled={submitting}
+                className="cursor-pointer w-full bg-[#1b4324] hover:bg-[#15341c] disabled:opacity-60 disabled:cursor-wait text-white py-3.5 rounded-xl text-sm font-black uppercase tracking-widest transition-all duration-150 shadow-md shadow-[#1b4324]/20 flex items-center justify-center space-x-2.5 mt-2"
               >
                 <ShieldCheck className="w-5 h-5 text-white/90" />
-                <span>ENTRAR</span>
+                <span>{submitting ? 'ENTRANDO...' : 'ENTRAR'}</span>
               </button>
-            </form>
 
-            {/* "OU" Divider */}
-            <div className="relative flex py-2 items-center">
-              <div className="flex-grow border-t border-slate-200"></div>
-              <span className="flex-shrink mx-4 text-slate-400 text-xs tracking-widest font-black uppercase font-mono">OU</span>
-              <div className="flex-grow border-t border-slate-200"></div>
-            </div>
-
-            {/* Quick Login Profiles designed cleanly as Telegram / Passkey style replacement */}
-            <div className="space-y-4">
-              <p className="text-sm text-slate-600 font-extrabold tracking-tight text-center">
-                Acesso Rápido de Homologação (SGI ACLF):
+              <p className="text-center text-sm text-slate-500">
+                Ainda não tem conta?{' '}
+                <button type="button" onClick={() => { switchMode('signup'); setSuSuccess(null); }} className="font-extrabold text-[#1b4324] hover:underline cursor-pointer">
+                  Criar conta
+                </button>
               </p>
-              
-              <div className="grid grid-cols-1 gap-3.5">
-                {/* Admin login */}
-                <button
-                  type="button"
-                  onClick={() => handleQuickLogin(usuarios[0])}
-                  className="cursor-pointer text-left border border-slate-200 hover:border-[#1b4324] hover:bg-[#1b4324]/5 focus:bg-slate-50 transition-all p-3.5 rounded-xl flex items-center justify-between group"
-                >
-                  <div className="flex items-center space-x-4">
-                    <div className="w-11 h-11 rounded-lg bg-emerald-50 text-[#1b4324] border border-emerald-100 flex items-center justify-center font-bold text-base shrink-0 group-hover:bg-emerald-100 transition-colors">
-                      <Fingerprint className="w-5.5 h-5.5" />
-                    </div>
-                    <div>
-                      <h4 className="text-base font-extrabold text-slate-900 leading-tight">Entrar com SGI Geral</h4>
-                      <p className="text-sm text-slate-500 mt-0.5 font-medium">Jéssica SGI • Todas as Obras (Total SGI)</p>
-                    </div>
-                  </div>
-                  <ArrowRight className="w-5.5 h-5.5 text-slate-400 group-hover:translate-x-1.5 transition-transform" />
-                </button>
-
-                {/* Belém Coordinator login */}
-                <button
-                  type="button"
-                  onClick={() => handleQuickLogin(usuarios[1])}
-                  className="cursor-pointer text-left border border-slate-200 hover:border-[#1b4324] hover:bg-[#1b4324]/5 focus:bg-slate-50 transition-all p-3.5 rounded-xl flex items-center justify-between group"
-                >
-                  <div className="flex items-center space-x-4">
-                    <div className="w-11 h-11 rounded-lg bg-slate-100 text-slate-700 border border-slate-200 flex items-center justify-center font-bold text-base shrink-0 group-hover:bg-slate-200 transition-colors font-mono">
-                      <Building className="w-5.5 h-5.5" />
-                    </div>
-                    <div>
-                      <h4 className="text-base font-extrabold text-slate-900 leading-tight">Coordenador de Obra</h4>
-                      <p className="text-sm text-slate-500 mt-0.5 font-medium">Jackson • Belém Boulevard</p>
-                    </div>
-                  </div>
-                  <ArrowRight className="w-5.5 h-5.5 text-slate-400 group-hover:translate-x-1.5 transition-transform" />
-                </button>
-
-                {/* Boa Vista Quality login */}
-                <button
-                  type="button"
-                  onClick={() => handleQuickLogin(usuarios[2])}
-                  className="cursor-pointer text-left border border-slate-200 hover:border-[#1b4324] hover:bg-[#1b4324]/5 focus:bg-slate-50 transition-all p-3.5 rounded-xl flex items-center justify-between group"
-                >
-                  <div className="flex items-center space-x-4">
-                    <div className="w-11 h-11 rounded-lg bg-emerald-50 text-[#1b4324] border border-emerald-100 flex items-center justify-center font-bold text-base shrink-0 group-hover:bg-emerald-100 transition-colors">
-                      <Sparkles className="w-5.5 h-5.5" />
-                    </div>
-                    <div>
-                      <h4 className="text-base font-extrabold text-slate-900 leading-tight">Analista de Qualidade</h4>
-                      <p className="text-sm text-slate-500 mt-0.5 font-medium">Kamilla • Boa Vista Boulevard</p>
-                    </div>
-                  </div>
-                  <ArrowRight className="w-5.5 h-5.5 text-slate-400 group-hover:translate-x-1.5 transition-transform" />
-                </button>
-              </div>
-            </div>
+            </form>
+            )}
 
           </div>
         </div>
 
         {/* Footer Area */}
-        <div className="text-center pt-8 border-t border-slate-100 mt-10">
+        <div className="text-center pt-4 border-t border-slate-100 mt-6 w-full max-w-md mx-auto">
           <p className="text-xs text-slate-450 font-bold tracking-tight">
             © 2026 Grupo ACLF <span className="mx-1">•</span> Departamento de SGI. Todos os direitos reservados.
           </p>
@@ -327,7 +490,7 @@ export default function Login({ usuarios, obras, perfis, onLoginSuccess }: Login
 
       {/* RIGHT SIDE PANEL: LUXURED MODERN BUILDING FACADE WITH LIGHT GRACEFUL GRADIENT */}
       <div 
-        className="flex-1 bg-emerald-50/50 p-8 md:p-14 lg:p-18 flex flex-col justify-between relative bg-cover bg-center min-h-[400px] md:min-h-screen border-l border-slate-100"
+        className="flex-1 bg-emerald-50/50 p-8 md:p-10 lg:p-12 flex flex-col justify-between relative bg-cover bg-center min-h-[400px] md:h-screen border-l border-slate-100 overflow-hidden"
         style={{ 
           backgroundImage: `linear-gradient(to bottom right, rgba(240, 253, 244, 0.95), rgba(220, 252, 231, 0.90), rgba(241, 245, 249, 0.95)), url('https://images.unsplash.com/photo-1545324418-cc1a3fa10c00?auto=format&fit=crop&w=1200&q=80')` 
         }}
@@ -355,7 +518,7 @@ export default function Login({ usuarios, obras, perfis, onLoginSuccess }: Login
 
         {/* Center core: carrossel de funcionalidades */}
         <div
-          className="relative z-10 max-w-2xl my-auto space-y-6"
+          className="relative z-10 max-w-2xl my-auto space-y-5"
           id="login-feature-carousel"
         >
           {/* Slides empilhados (grid) para manter altura estável durante a transição */}
@@ -375,7 +538,7 @@ export default function Login({ usuarios, obras, perfis, onLoginSuccess }: Login
                     <Icon className="w-3.5 h-3.5" />
                     <span>{slide.tag}</span>
                   </div>
-                  <h1 className="text-[#1b4324] text-4xl md:text-5xl font-black tracking-tight leading-none uppercase">
+                  <h1 className="text-[#1b4324] text-3xl lg:text-4xl xl:text-5xl font-black tracking-tight leading-none uppercase">
                     {slide.title}
                   </h1>
                   <p className="text-slate-700 text-sm md:text-base max-w-xl leading-relaxed font-semibold">
@@ -426,7 +589,7 @@ export default function Login({ usuarios, obras, perfis, onLoginSuccess }: Login
         </div>
 
         {/* Bottom Horizontal Pillars from SGI precisely replacing original network infrastructure tabs */}
-        <div className="relative z-10 grid grid-cols-2 md:grid-cols-4 gap-6 pt-8 border-t border-emerald-200/50 mt-8">
+        <div className="relative z-10 grid grid-cols-2 lg:grid-cols-4 gap-4 pt-5 border-t border-emerald-200/50 mt-5">
           
           <div className="flex items-center space-x-2 text-slate-700 group">
             <LineChart className="w-4 h-4 text-[#1b4324] shrink-0" />

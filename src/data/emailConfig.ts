@@ -1,5 +1,6 @@
 import { EmailConfig } from '../types';
 import defaultLogo from '../../img/cabecalho_email_aclf.png';
+import { saveEmailConfig } from '../lib/db';
 
 export const DEFAULT_EMAIL_CONFIG: EmailConfig = {
   // Configuração Manual do Servidor SMTP
@@ -44,7 +45,8 @@ export function getStoredEmailConfig(): EmailConfig {
     const raw = localStorage.getItem(STORAGE_KEY_EMAIL_CONFIG);
     if (raw) {
       const parsed = JSON.parse(raw);
-      if (!parsed.headerLogoUrl || parsed.headerLogoUrl.includes('/assets/aistudio/')) {
+      // Logo local (caminho do build/dev) é sempre trocado pela logo atual do sistema
+      if (!parsed.headerLogoUrl || parsed.headerLogoUrl.includes('/assets/aistudio/') || /^\/(?!\/)/.test(parsed.headerLogoUrl)) {
         parsed.headerLogoUrl = defaultLogo;
       }
       return { ...DEFAULT_EMAIL_CONFIG, ...parsed };
@@ -55,10 +57,20 @@ export function getStoredEmailConfig(): EmailConfig {
   return DEFAULT_EMAIL_CONFIG;
 }
 
-export function saveStoredEmailConfig(config: EmailConfig): void {
+/** Guarda uma cópia local da configuração (carregada do banco no login). */
+export function cacheEmailConfig(config: Partial<EmailConfig>): void {
   try {
-    localStorage.setItem(STORAGE_KEY_EMAIL_CONFIG, JSON.stringify(config));
+    localStorage.setItem(STORAGE_KEY_EMAIL_CONFIG, JSON.stringify({ ...DEFAULT_EMAIL_CONFIG, ...config }));
   } catch (e) {
-    console.error('Error saving email config to localStorage:', e);
+    console.error('Error caching email config:', e);
   }
+}
+
+/** Salva a configuração localmente e no banco (Supabase). */
+export function saveStoredEmailConfig(config: EmailConfig): void {
+  cacheEmailConfig(config);
+  saveEmailConfig(config).catch(e => {
+    console.error(e);
+    alert(e instanceof Error ? e.message : 'Erro ao salvar a configuração de e-mail no banco.');
+  });
 }

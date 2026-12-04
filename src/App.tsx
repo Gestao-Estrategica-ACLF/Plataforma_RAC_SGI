@@ -3,17 +3,20 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import Header from './components/Header';
 import Dashboard from './components/Dashboard';
 import RACList from './components/RACList';
 import RACForm from './components/RACForm';
 import Maintenance from './components/Maintenance';
 import Login from './components/Login';
+import NewPassword from './components/NewPassword';
 import SgiHub from './components/SgiHub';
 import { RAC, Usuario, Obra, Perfil } from './types';
-import { INITIAL_RACS } from './data/mockData';
-import { INITIAL_OBRAS, INITIAL_PERFIS, INITIAL_USUARIOS } from './data/mockAuthData';
+import { normalizeRacSector } from './data/mockData';
+import * as db from './lib/db';
+import { sortearSaudacao } from './lib/greeting';
+import { supabase, ABERTO_POR_LINK_DE_SENHA, LINK_DE_EMAIL_INVALIDO } from './lib/supabase';
 import { 
   ShieldCheck, 
   Layers, 
@@ -25,7 +28,7 @@ import {
   X,
   Mail 
 } from 'lucide-react';
-import { getStoredEmailConfig } from './data/emailConfig';
+import { getStoredEmailConfig, cacheEmailConfig } from './data/emailConfig';
 
 export default function App() {
   const [activeTab, setActiveTab] = useState<'portal' | 'dashboard' | 'list' | 'maintenance'>('portal');
@@ -46,122 +49,103 @@ export default function App() {
     smtp: string;
   } | null>(null);
 
-  const [currentUser, setCurrentUser] = useState<Usuario | null>(() => {
-    try {
-      const stored = localStorage.getItem('sgi_logged_user');
-      return stored ? JSON.parse(stored) : null;
-    } catch {
-      return null;
-    }
-  });
+  // ---------- Sessão (Supabase Auth) e dados (schema plataforma_rac_sgi) ----------
+  const [currentUser, setCurrentUser] = useState<Usuario | null>(null);
+  // Muda a cada login ou F5, e fica igual enquanto a pessoa navega
+  const greeting = useMemo(() => (currentUser ? sortearSaudacao(currentUser.name) : ''), [currentUser?.id, currentUser?.name]);
+  const [authLoading, setAuthLoading] = useState(true);
+  const [loginError, setLoginError] = useState<string | null>(
+    LINK_DE_EMAIL_INVALIDO ? 'Este link venceu ou já foi usado. Se sua conta já foi confirmada, é só entrar. Se não, peça um novo e-mail.' : null
+  );
+  const [recovering, setRecovering] = useState(ABERTO_POR_LINK_DE_SENHA);
+  const [obrasList, setObrasList] = useState<Obra[]>([]);
+  const [perfisList, setPerfisList] = useState<Perfil[]>([]);
+  const [usuariosList, setUsuariosList] = useState<Usuario[]>([]);
 
-  const [obrasList, setObrasList] = useState<Obra[]>(() => {
-    try {
-      const stored = localStorage.getItem('sgi_obras_list');
-      if (stored) return JSON.parse(stored);
-      localStorage.setItem('sgi_obras_list', JSON.stringify(INITIAL_OBRAS));
-      return INITIAL_OBRAS;
-    } catch {
-      return INITIAL_OBRAS;
-    }
-  });
+  const reportError = (e: unknown) => {
+    console.error(e);
+    alert(e instanceof Error ? e.message : 'Ocorreu um erro ao comunicar com o banco de dados.');
+  };
 
-  const [perfisList, setPerfisList] = useState<Perfil[]>(() => {
-    try {
-      const stored = localStorage.getItem('sgi_perfis_list');
-      if (stored) return JSON.parse(stored);
-      localStorage.setItem('sgi_perfis_list', JSON.stringify(INITIAL_PERFIS));
-      return INITIAL_PERFIS;
-    } catch {
-      return INITIAL_PERFIS;
+  /** Carrega o cadastro do usuário logado e todos os dados que ele pode ver */
+  const loadSession = async (email: string) => {
+    const me = await db.fetchMyUser(email);
+    if (!me || me.status !== 'ativo') {
+      await db.signOut();
+      setCurrentUser(null);
+      setLoginError(
+        !me
+          ? 'Seu e-mail ainda não está liberado no Gestor de RAC. Solicite o acesso à equipe de SGI.'
+          : me.status === 'pendente'
+          ? 'Seu cadastro como SGI (administrador) está aguardando a aprovação de alguém da equipe de SGI.'
+          : 'Seu pedido de acesso ao Gestor de RAC foi recusado. Fale com a equipe de SGI.'
+      );
+      return;
     }
-  });
+    const data = await db.fetchAll();
+    setObrasList(data.obras);
+    setPerfisList(data.perfis);
+    setUsuariosList(data.usuarios);
+    setRacList(data.racs);
+    const cfg = await db.fetchEmailConfig();
+    if (cfg) cacheEmailConfig(cfg);
+    setLoginError(null);
+    setCurrentUser(me);
+  };
 
-  const [usuariosList, setUsuariosList] = useState<Usuario[]>(() => {
-    try {
-      const stored = localStorage.getItem('sgi_usuarios_list');
-      if (stored) {
-        const parsed: Usuario[] = JSON.parse(stored);
-        let changed = false;
-        const normalized = parsed.map(u => {
-          if (!u.email) {
-            changed = true;
-            const initMatch = INITIAL_USUARIOS.find(init => init.username === u.username || init.id === u.id);
-            return { ...u, email: initMatch?.email || `${u.username.toLowerCase()}@aclf.com.br` };
-          }
-          return u;
-        });
-        if (changed) {
-          localStorage.setItem('sgi_usuarios_list', JSON.stringify(normalized));
-        }
-        return normalized;
+  // Restaura a sessão salva ao abrir o sistema
+  useEffect(() => {
+    (async () => {
+      try {
+        const email = await db.getSessionEmail();
+        if (email && !ABERTO_POR_LINK_DE_SENHA) await loadSession(email);
+      } catch (e) {
+        console.error(e);
+        setLoginError(e instanceof Error ? e.message : 'Erro ao carregar os dados.');
+      } finally {
+        setAuthLoading(false);
       }
-      localStorage.setItem('sgi_usuarios_list', JSON.stringify(INITIAL_USUARIOS));
-      return INITIAL_USUARIOS;
-    } catch {
-      return INITIAL_USUARIOS;
-    }
-  });
+    })();
+    const { data: sub } = supabase.auth.onAuthStateChange(event => {
+      if (event === 'SIGNED_OUT') setCurrentUser(null);
+    });
+    return () => sub.subscription.unsubscribe();
+  }, []);
 
+  const reloadAll = async () => {
+    try {
+      const data = await db.fetchAll();
+      setObrasList(data.obras);
+      setPerfisList(data.perfis);
+      setUsuariosList(data.usuarios);
+      setRacList(data.racs);
+    } catch (e) {
+      console.error(e);
+    }
+  };
+
+  // Cadastros da Manutenção: atualiza a tela na hora e grava no banco
   const saveObrasList = (newList: Obra[]) => {
+    const prev = obrasList;
     setObrasList(newList);
-    localStorage.setItem('sgi_obras_list', JSON.stringify(newList));
+    db.syncObras(prev, newList).catch(e => { reportError(e); reloadAll(); });
   };
 
   const savePerfisList = (newList: Perfil[]) => {
+    const prev = perfisList;
     setPerfisList(newList);
-    localStorage.setItem('sgi_perfis_list', JSON.stringify(newList));
+    db.syncPerfis(prev, newList).catch(e => { reportError(e); reloadAll(); });
   };
 
   const saveUsuariosList = (newList: Usuario[]) => {
+    const prev = usuariosList;
     setUsuariosList(newList);
-    localStorage.setItem('sgi_usuarios_list', JSON.stringify(newList));
+    db.syncUsuarios(prev, newList).catch(e => { reportError(e); reloadAll(); });
   };
 
-  // Initialize data from localStorage with absolute fallback and auto-merging of new preset entries
-  useEffect(() => {
-    try {
-      const stored = localStorage.getItem('sgi_rac_list');
-      if (stored) {
-        const parsed: RAC[] = JSON.parse(stored);
-        let merged = [...parsed];
-        let hasChanges = false;
-        
-        INITIAL_RACS.forEach(preset => {
-          if (!merged.some(item => item.id === preset.id)) {
-            merged.push(preset);
-            hasChanges = true;
-          }
-        });
 
-        if (hasChanges) {
-          // Sort them by id / numeric order
-          merged.sort((a, b) => {
-            const numA = parseInt(a.id.replace('rac-', '')) || 0;
-            const numB = parseInt(b.id.replace('rac-', '')) || 0;
-            return numA - numB;
-          });
-          localStorage.setItem('sgi_rac_list', JSON.stringify(merged));
-        }
-        setRacList(merged);
-      } else {
-        localStorage.setItem('sgi_rac_list', JSON.stringify(INITIAL_RACS));
-        setRacList(INITIAL_RACS);
-      }
-    } catch (e) {
-      console.error('Error loading SGI state from localStorage, falling back to static:', e);
-      setRacList(INITIAL_RACS);
-    }
-  }, []);
-
-  // Sync state mutations to local storage for solid client persistence
   const saveRacList = (updatedList: RAC[]) => {
     setRacList(updatedList);
-    try {
-      localStorage.setItem('sgi_rac_list', JSON.stringify(updatedList));
-    } catch (e) {
-      console.error('Error saving updated list to localStorage:', e);
-    }
   };
 
   // Add or edit a RAC
@@ -189,6 +173,7 @@ export default function App() {
     
     saveRacList(updated);
     setSelectedRacId(savedRac.id); // View the saved document directly in preview mode!
+    db.saveRac(savedRac).catch(e => { reportError(e); reloadAll(); });
 
     // Email dispatch trigger: automatically dispatches email upon RAC save to responsible user's corporate email + SGI team
     try {
@@ -251,6 +236,7 @@ export default function App() {
 
     const updated = racList.filter(r => r.id !== racId);
     saveRacList(updated);
+    db.deleteRac(racId).catch(e => { reportError(e); reloadAll(); });
     if (selectedRacId === racId) {
       setSelectedRacId(null);
     }
@@ -312,40 +298,54 @@ export default function App() {
   // Return helper for finding the active RAC selection
   const activeRac = racList.find(r => r.id === selectedRacId) || null;
 
-  // Restore factory mock data reset button
-  const handleResetToPresets = () => {
-    if (confirm('Deseja redefinir o sistema para os dados originais do SGI (incluindo o caso do PDF de ensaios)? Isso apagará alterações salvas localmente.')) {
-      localStorage.setItem('sgi_rac_list', JSON.stringify(INITIAL_RACS));
-      setRacList(INITIAL_RACS);
-      setSelectedRacId(null);
-      setActiveTab('dashboard');
-    }
-  };
 
   const userProfile = perfisList.find(p => p.id === currentUser?.perfilId);
   const userObra = obrasList.find(o => o.id === currentUser?.obraId);
   const currentUserObraName = currentUser?.obraId === 'all' ? 'Todas as Obras (SGI)' : (userObra?.name || 'Geral SGI');
 
-  const visibleRacs = userProfile?.canViewAllObras ? racList : racList.filter(r => r.obraId === currentUser?.obraId);
+  const visibleRacs = (userProfile?.canViewAllObras ? racList : racList.filter(r => r.obraId === currentUser?.obraId)).map(normalizeRacSector);
 
   const handleLogout = () => {
+    db.signOut();
     setCurrentUser(null);
-    localStorage.removeItem('sgi_logged_user');
+    setRacList([]);
     setSelectedRacId(null);
     setActiveTab('portal');
   };
 
+  if (authLoading) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-slate-50 text-sm text-slate-500 gap-3">
+        <span className="w-5 h-5 rounded-full border-2 border-[#1b4324]/20 border-t-[#1b4324] animate-spin" />
+        Carregando...
+      </div>
+    );
+  }
+
+  if (recovering) {
+    return (
+      <NewPassword
+        onSubmit={db.updatePassword}
+        onFinish={async () => {
+          await db.signOut();
+          setRecovering(false);
+        }}
+      />
+    );
+  }
+
   if (!currentUser) {
     return (
-      <Login 
-        usuarios={usuariosList}
-        obras={obrasList}
-        perfis={perfisList}
-        onLoginSuccess={(user) => {
-          setCurrentUser(user);
-          localStorage.setItem('sgi_logged_user', JSON.stringify(user));
+      <Login
+        externalError={loginError}
+        onLogin={async (email, password) => {
+          await db.signIn(email, password);
+          await loadSession(email.trim().toLowerCase());
           setActiveTab('portal');
         }}
+        onForgotPassword={db.sendPasswordReset}
+        onSignUp={db.signUp}
+        onResendConfirmation={db.resendConfirmation}
       />
     );
   }
@@ -390,14 +390,6 @@ export default function App() {
                 </p>
               </div>
               <div className="flex items-center space-x-3">
-                <button
-                  onClick={handleResetToPresets}
-                  className="bg-[#15341c] hover:bg-[#2d6a4f] hover:text-white transition-all text-slate-200 font-medium px-2.5 py-1 rounded flex items-center space-x-1 border border-emerald-850 cursor-pointer text-[11px]"
-                  title="Restaurar dados iniciais"
-                >
-                  <RefreshCw className="h-3 w-3" />
-                  <span>Redefinir Padrões</span>
-                </button>
                 <button 
                   onClick={() => setShowWelcomeBanner(false)}
                   className="text-emerald-350 hover:text-white p-1 rounded-full hover:bg-[#15341c]"
@@ -422,11 +414,12 @@ export default function App() {
             usuarios={usuariosList}
           />
         ) : activeTab === 'portal' ? (
-          <SgiHub 
+          <SgiHub
+            greeting={greeting} 
             currentUser={currentUser}
             userProfile={userProfile}
             obras={obrasList}
-            racList={racList}
+            racList={racList.map(normalizeRacSector)}
             onSelectTab={(tab) => setActiveTab(tab)}
             navRequest={sgiNav}
             onNavConsumed={() => setSgiNav(null)}

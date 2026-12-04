@@ -22,8 +22,11 @@ import {
   ArrowLeft,
   Plus,
   MapPin,
-  PartyPopper
+  PartyPopper,
+  BarChart3
 } from 'lucide-react';
+import PageHeader from './PageHeader';
+import { SECTORS } from '../data/mockData';
 
 interface DashboardProps {
   racList: RAC[];
@@ -125,13 +128,8 @@ export default function Dashboard({
   const [selectedSector, setSelectedSector] = useState<string>('Todos');
   const [hoverSeg, setHoverSeg] = useState<keyof typeof STATUS | null>(null);
 
-  const sectors = useMemo(() => {
-    const list = new Set<string>();
-    racList.forEach(r => {
-      if (r.sector) list.add(r.sector);
-    });
-    return ['Todos', ...Array.from(list)];
-  }, [racList]);
+  // Todos os setores cadastrados da ACLF
+  const sectors = useMemo(() => ['Todos', ...SECTORS], []);
 
   const filteredRacs = useMemo(() => {
     if (selectedSector === 'Todos') return racList;
@@ -294,60 +292,30 @@ export default function Dashboard({
   return (
     <div className="space-y-6 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6" id="dashboard-container">
       {/* ---------- Cabeçalho ---------- */}
-      <div className="flex flex-col md:flex-row md:items-end md:justify-between gap-4">
-        <div>
-          {onBackToPortal && (
-            <button
-              onClick={onBackToPortal}
-              className="inline-flex items-center gap-1.5 bg-[#1b4324] hover:bg-[#245a30] text-white text-sm font-semibold pl-2.5 pr-3.5 py-1.5 rounded-xl shadow-sm hover:shadow cursor-pointer transition-all group mb-3"
-            >
-              <ArrowLeft className="h-4 w-4 text-white group-hover:-translate-x-0.5 transition-transform" />
-              Voltar
-            </button>
-          )}
-          <div className="flex items-center gap-2.5">
-            <h1 className="text-2xl sm:text-[28px] font-extrabold text-slate-900 tracking-tight" id="dashboard-title">
-              Dashboard
-            </h1>
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200 px-2 py-0.5 text-[11px] font-semibold">
-              <span className="relative flex h-1.5 w-1.5">
-                <span className="absolute inline-flex h-full w-full rounded-full bg-emerald-500 opacity-60 animate-ping" />
-                <span className="relative inline-flex h-1.5 w-1.5 rounded-full bg-emerald-500" />
-              </span>
-              Tempo real
-            </span>
-          </div>
-          <p className="text-slate-500 text-sm mt-1">
-            Status das tratativas e acompanhamento dos Planos de Ação.
-          </p>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2.5">
-          <label className="flex items-center gap-2 bg-white pl-3 pr-1 py-1 border border-slate-200 rounded-xl shadow-[0_1px_2px_rgba(15,23,42,0.04)] hover:border-[#1b4324]/40 transition-colors">
-            <Filter className="h-3.5 w-3.5 text-slate-400" />
-            <span className="text-xs font-semibold text-slate-500 whitespace-nowrap">Setor</span>
-            <select
-              id="dash-sector-filter"
-              value={selectedSector}
-              onChange={(e) => setSelectedSector(e.target.value)}
-              className="text-sm font-semibold text-slate-800 bg-transparent border-none focus:outline-none focus:ring-0 cursor-pointer py-1 pr-6"
-            >
-              {sectors.map(sec => (
-                <option key={sec} value={sec}>{sec}</option>
-              ))}
-            </select>
-          </label>
-          {canCreateRac && (
-            <button
-              onClick={onOpenNewRac}
-              className="inline-flex items-center gap-1.5 bg-[#1b4324] hover:bg-[#245a30] text-white text-sm font-semibold px-3.5 py-2 rounded-xl shadow-sm hover:shadow transition-all cursor-pointer"
-            >
-              <Plus className="h-4 w-4" />
-              Nova RAC
-            </button>
-          )}
-        </div>
-      </div>
+      <PageHeader
+        id="dashboard-title"
+        icon={BarChart3}
+        title="Dashboard SGI"
+        onBack={onBackToPortal}
+        actions={
+          <>
+            <label className="flex items-center gap-2 bg-white pl-3 pr-1 py-1 border border-slate-200 rounded-xl shadow-[0_1px_2px_rgba(15,23,42,0.04)] hover:border-[#1b4324]/40 transition-colors">
+              <Filter className="h-3.5 w-3.5 text-slate-400" />
+              <span className="text-xs font-semibold text-slate-500 whitespace-nowrap">Setor</span>
+              <select
+                id="dash-sector-filter"
+                value={selectedSector}
+                onChange={(e) => setSelectedSector(e.target.value)}
+                className="text-sm font-semibold text-slate-800 bg-transparent border-none focus:outline-none focus:ring-0 cursor-pointer py-1 pr-6"
+              >
+                {sectors.map(sec => (
+                  <option key={sec} value={sec}>{sec}</option>
+                ))}
+              </select>
+            </label>
+          </>
+        }
+      />
 
       {/* ---------- KPIs ---------- */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4" id="kpi-grid">
@@ -564,15 +532,6 @@ export default function Dashboard({
             </ol>
           </div>
 
-          {canCreateRac && (
-            <button
-              onClick={onOpenNewRac}
-              className="relative mt-6 pt-0 w-full bg-white hover:bg-[#f1f7ea] text-[#1b4324] font-bold py-2.5 px-4 rounded-xl text-sm transition-all cursor-pointer flex items-center justify-center gap-1.5 shadow-sm hover:shadow-md"
-            >
-              <Plus className="h-4 w-4" />
-              Iniciar Nova Análise (RAC)
-            </button>
-          )}
         </div>
       </div>
     </div>

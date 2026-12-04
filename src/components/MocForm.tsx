@@ -20,6 +20,8 @@ import {
   CircleDot
 } from 'lucide-react';
 import { MocFormData, MocCronogramaItem, emptyMocForm } from '../data/mockSgiModules';
+import { SECTORS } from '../data/mockData';
+import MocPdfButton from './MocPdfButton';
 
 /**
  * FORM.92 - Gestão de Mudanças (versão assistente).
@@ -28,23 +30,7 @@ import { MocFormData, MocCronogramaItem, emptyMocForm } from '../data/mockSgiMod
  *  SGI:         5 Análise SGI · 6 Aprovação e Eficácia
  */
 
-export const SETORES = [
-  'Diretoria',
-  'Engenharia',
-  'Planejamento',
-  'Obra / Produção',
-  'Usina de Concreto',
-  'Suprimentos / Compras',
-  'Qualidade / SGI',
-  'Segurança do Trabalho',
-  'Meio Ambiente',
-  'Financeiro',
-  'Recursos Humanos',
-  'Tecnologia da Informação',
-  'Comercial',
-  'Jurídico',
-  'Outro'
-];
+export const SETORES = SECTORS;
 
 // [rótulo curto do chip, texto completo do FORM.92]
 export const ORIGENS: [string, string][] = [
@@ -201,7 +187,7 @@ export default function MocForm({ initialData, isSgiAdmin, isEditing, currentUse
     if (isSgiAdmin || isEditing) {
       list.push(
         { id: 'analise', title: 'Análise SGI', subtitle: 'Avaliador, prioridade e parecer', icon: ShieldCheck, sgi: true },
-        { id: 'eficacia', title: 'Aprovação e Eficácia', subtitle: 'Validação final e eficácia', icon: BadgeCheck, sgi: true }
+        { id: 'eficacia', title: 'Eficácia', subtitle: 'Avaliação da mudança implementada', icon: BadgeCheck, sgi: true }
       );
     }
     return list;
@@ -210,27 +196,42 @@ export default function MocForm({ initialData, isSgiAdmin, isEditing, currentUse
   const [stepIdx, setStepIdx] = useState(() => (isEditing && isSgiAdmin ? 4 : 0));
   const step = steps[Math.min(stepIdx, steps.length - 1)];
 
+  // Todos os campos do solicitante são obrigatórios.
+  // (Quem só visualiza uma solicitação já enviada não pode editar, então não é bloqueado.)
+  const enforce = !requesterLocked;
+  const filled = (v: string) => !!v && !!v.trim();
   const errors = {
-    titulo: !data.titulo.trim(),
-    solicitadoPor: !data.solicitadoPor.trim(),
-    setor: !data.setor,
-    dataSolicitacao: !data.dataSolicitacao,
-    mudancaSolicitada: !data.mudancaSolicitada.trim(),
-    origens: data.origens.length === 0
+    titulo: enforce && !filled(data.titulo),
+    solicitadoPor: enforce && !filled(data.solicitadoPor),
+    dataSolicitacao: enforce && !data.dataSolicitacao,
+    setor: enforce && !data.setor,
+    mudancaSolicitada: enforce && !filled(data.mudancaSolicitada),
+    situacaoAtual: enforce && !filled(data.situacaoAtual),
+    origens: enforce && (data.origens.length === 0 || (data.origens.includes('Outra') && !filled(data.origemOutra))),
+    riscosImpactos: enforce && !filled(data.riscosImpactos),
+    atualizacaoSgi: enforce && (!data.atualizacaoSgi || (data.atualizacaoSgi === 'Documentos' && !filled(data.documentosEspecificar))),
+    viabilidadeTecnica: enforce && !filled(data.viabilidadeTecnica),
+    recursos: enforce && !filled(data.recursos),
+    cronograma: enforce && !data.cronograma.some(c => filled(c.acao)),
+    // Em uma nova solicitação, a assinatura precisa ser do usuário logado
+    // (evita um rascunho assinado por outra pessoa no mesmo computador)
+    assinatura:
+      enforce &&
+      (!filled(data.solicitanteAssinatura) || (isNew && !!currentUserName && data.solicitanteAssinatura !== currentUserName))
   };
   const stepErrors: Record<StepId, boolean> = {
     ident: errors.titulo || errors.solicitadoPor || errors.setor || errors.dataSolicitacao,
-    mudanca: errors.mudancaSolicitada || errors.origens,
-    impactos: false,
-    cronograma: false,
+    mudanca: errors.mudancaSolicitada || errors.situacaoAtual || errors.origens,
+    impactos: errors.riscosImpactos || errors.atualizacaoSgi || errors.viabilidadeTecnica || errors.recursos,
+    cronograma: errors.cronograma || errors.assinatura,
     analise: false,
     eficacia: false
   };
   const stepDone: Record<StepId, boolean> = {
     ident: !stepErrors.ident,
     mudanca: !stepErrors.mudanca,
-    impactos: !!(data.riscosImpactos || data.atualizacaoSgi || data.viabilidadeTecnica || data.recursos),
-    cronograma: data.cronograma.some(c => c.acao),
+    impactos: !stepErrors.impactos,
+    cronograma: !stepErrors.cronograma,
     analise: !!(data.parecer && data.prioridade),
     eficacia: !!data.eficaciaObjetivo
   };
@@ -284,15 +285,17 @@ export default function MocForm({ initialData, isSgiAdmin, isEditing, currentUse
     }
   };
 
+  const newActionOk = !!(newAction.acao.trim() && newAction.responsavel.trim() && newAction.prazo);
   const addAction = () => {
-    if (!newAction.acao.trim()) return;
+    if (!newActionOk) return;
     setData(d => ({ ...d, cronograma: [...d.cronograma.filter(c => c.acao || c.responsavel || c.prazo), newAction] }));
     setNewAction({ acao: '', responsavel: '', prazo: '', status: 'Não iniciado' });
     document.getElementById('moc-new-action')?.focus();
   };
 
   const err = (k: keyof typeof errors) => showErrors && errors[k];
-  const signerName = currentUserName || data.solicitadoPor;
+  // A assinatura do solicitante é sempre o nome do usuário logado
+  const signerName = currentUserName || '';
 
   // ---------------- Render das etapas ----------------
   const renderStep = () => {
@@ -335,18 +338,6 @@ export default function MocForm({ initialData, isSgiAdmin, isEditing, currentUse
                 ))}
               </div>
             </Field>
-            <Field label="Nº de Controle" hint={sgiLocked ? 'Gerado pela equipe de SGI.' : 'Ex: GM 01.2026'}>
-              <div className="relative">
-                <input
-                  className={inputCls}
-                  disabled={sgiLocked}
-                  value={data.numeroControle}
-                  placeholder={sgiLocked ? 'Preenchido pelo SGI' : ''}
-                  onChange={e => set('numeroControle', e.target.value)}
-                />
-                {sgiLocked && <Lock className="absolute right-3 top-3 w-4 h-4 text-slate-400" />}
-              </div>
-            </Field>
           </fieldset>
         );
 
@@ -367,7 +358,7 @@ export default function MocForm({ initialData, isSgiAdmin, isEditing, currentUse
                 onChange={e => set('mudancaSolicitada', e.target.value)}
               />
             </Field>
-            <Field label="Situação atual" hint="Como funciona hoje o que será mudado (ou se ainda não existe na empresa).">
+            <Field label="Situação atual" required error={err('situacaoAtual')} hint="Como funciona hoje o que será mudado (ou se ainda não existe na empresa).">
               <textarea rows={3} className={inputCls} value={data.situacaoAtual} onChange={e => set('situacaoAtual', e.target.value)} />
             </Field>
             <Field label="Origem da necessidade" required error={err('origens')} hint="Selecione uma ou mais opções.">
@@ -409,11 +400,13 @@ export default function MocForm({ initialData, isSgiAdmin, isEditing, currentUse
           <fieldset disabled={requesterLocked} className="space-y-5">
             <Field
               label="Avaliação de riscos e impactos"
+              required
+              error={err('riscosImpactos')}
               hint="Impactos negativos ou positivos, inclusive para as partes interessadas. Monitorar no mapeamento de processo."
             >
               <textarea autoFocus rows={3} className={inputCls} value={data.riscosImpactos} onChange={e => set('riscosImpactos', e.target.value)} />
             </Field>
-            <Field label="A mudança requer atualização do SGI?">
+            <Field label="A mudança requer atualização do SGI?" required error={err('atualizacaoSgi')}>
               <Segmented
                 options={['Documentos', 'Não se aplica'] as const}
                 value={data.atualizacaoSgi}
@@ -429,10 +422,10 @@ export default function MocForm({ initialData, isSgiAdmin, isEditing, currentUse
               )}
             </Field>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-              <Field label="Viabilidade técnica" hint="Conhecimentos e treinamentos necessários; há necessidade de novas capacitações?">
+              <Field label="Viabilidade técnica" required error={err('viabilidadeTecnica')} hint="Conhecimentos e treinamentos necessários; há necessidade de novas capacitações?">
                 <textarea rows={4} className={inputCls} value={data.viabilidadeTecnica} onChange={e => set('viabilidadeTecnica', e.target.value)} />
               </Field>
-              <Field label="Recursos / custos" hint="Equipamentos, mão de obra, treinamentos, software etc.">
+              <Field label="Recursos / custos" required error={err('recursos')} hint="Equipamentos, mão de obra, treinamentos, software etc.">
                 <textarea rows={4} className={inputCls} value={data.recursos} onChange={e => set('recursos', e.target.value)} />
               </Field>
             </div>
@@ -444,7 +437,12 @@ export default function MocForm({ initialData, isSgiAdmin, isEditing, currentUse
         return (
           <div className="space-y-6">
             <fieldset disabled={requesterLocked} className="space-y-3">
-              <span className="text-xs font-bold uppercase tracking-wide text-slate-600">Cronograma da mudança</span>
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-bold uppercase tracking-wide text-slate-600">
+                  Cronograma da mudança <span className="text-rose-500">*</span>
+                </span>
+                {err('cronograma') && <span className="text-[10px] font-bold text-rose-600">Adicione pelo menos uma ação</span>}
+              </div>
               {!requesterLocked && (
                 <div className="grid grid-cols-1 md:grid-cols-12 gap-2 rounded-xl bg-emerald-50/50 border border-emerald-100 p-3">
                   <input
@@ -481,16 +479,18 @@ export default function MocForm({ initialData, isSgiAdmin, isEditing, currentUse
                   <button
                     type="button"
                     onClick={addAction}
-                    disabled={!newAction.acao.trim()}
+                    disabled={!newActionOk}
                     className="md:col-span-1 rounded-lg bg-[#1b4324] text-white flex items-center justify-center py-2.5 disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed"
-                    title="Adicionar ação"
+                    title={newActionOk ? 'Adicionar ação' : 'Preencha ação, responsável e prazo'}
                   >
                     <Plus className="w-4 h-4" />
                   </button>
                 </div>
               )}
               {rows.length === 0 ? (
-                <p className="text-xs text-slate-400 italic px-1">Nenhuma ação adicionada ainda (opcional).</p>
+                <p className={`text-xs italic px-1 ${err('cronograma') ? 'text-rose-600' : 'text-slate-400'}`}>
+                  Nenhuma ação adicionada ainda. Preencha ação, responsável e prazo e clique em +.
+                </p>
               ) : (
                 <ul className="space-y-2">
                   {data.cronograma.map((c, idx) =>
@@ -534,56 +534,121 @@ export default function MocForm({ initialData, isSgiAdmin, isEditing, currentUse
               )}
             </fieldset>
 
-            {/* Assinatura do solicitante (Validação final - linha 1) */}
-            <fieldset disabled={requesterLocked} className="rounded-xl border border-slate-200 p-4 space-y-3">
-              <span className="text-xs font-bold uppercase tracking-wide text-slate-600">Validação do solicitante</span>
-              {data.solicitanteAssinatura ? (
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                  <div>
-                    <span className="font-serif italic text-xl text-[#1b4324]">{data.solicitanteAssinatura}</span>
-                    <span className="block text-[11px] text-slate-500">
-                      {data.solicitanteNome || 'Solicitante da Mudança'} •{' '}
-                      {data.solicitanteData ? new Date(data.solicitanteData + 'T00:00').toLocaleDateString('pt-BR') : ''}
+            {/* Validação final: solicitante + aprovador lado a lado */}
+            <div className="rounded-xl border border-slate-200 p-4 space-y-3">
+              <span className="text-xs font-bold uppercase tracking-wide text-slate-600 block">Validação final</span>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                {/* Solicitante */}
+                <fieldset
+                  disabled={requesterLocked}
+                  className={`rounded-lg border p-3 space-y-2.5 min-w-0 ${err('assinatura') ? 'border-rose-300 bg-rose-50/40' : 'border-slate-200 bg-slate-50/50'}`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[11px] uppercase font-bold text-slate-500">
+                      Solicitante da Mudança <span className="text-rose-500">*</span>
                     </span>
+                    {err('assinatura') && <span className="text-[10px] font-bold text-rose-600">Assinatura obrigatória</span>}
                   </div>
-                  {!requesterLocked && (
-                    <button
-                      type="button"
-                      onClick={() => setData(d => ({ ...d, solicitanteAssinatura: '', solicitanteData: '' }))}
-                      className="text-xs font-bold text-slate-500 hover:text-rose-600 cursor-pointer"
-                    >
-                      Remover assinatura
-                    </button>
+                  {data.solicitanteAssinatura ? (
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="min-w-0">
+                        <span className="font-serif italic text-xl text-[#1b4324] block truncate">{data.solicitanteAssinatura}</span>
+                        <span className="block text-[11px] text-slate-500 truncate">
+                          {data.solicitanteNome || 'Solicitante da Mudança'} •{' '}
+                          {data.solicitanteData ? new Date(data.solicitanteData + 'T00:00').toLocaleDateString('pt-BR') : ''}
+                        </span>
+                      </div>
+                      {!requesterLocked && (
+                        <button
+                          type="button"
+                          onClick={() => setData(d => ({ ...d, solicitanteAssinatura: '', solicitanteData: '' }))}
+                          className="text-[11px] font-bold text-slate-400 hover:text-rose-600 cursor-pointer shrink-0"
+                        >
+                          Remover
+                        </button>
+                      )}
+                    </div>
+                  ) : (
+                    <>
+                      <input
+                        className={inputCls}
+                        placeholder={`${signerName || 'Seu nome'} / Função`}
+                        value={data.solicitanteNome}
+                        onChange={e => set('solicitanteNome', e.target.value)}
+                      />
+                      <button
+                        type="button"
+                        disabled={!signerName}
+                        onClick={() =>
+                          setData(d => ({
+                            ...d,
+                            solicitanteNome: d.solicitanteNome || signerName,
+                            solicitanteAssinatura: signerName,
+                            solicitanteData: today()
+                          }))
+                        }
+                        className="w-full inline-flex items-center justify-center gap-2 rounded-lg border-2 border-dashed border-[#1b4324]/40 text-[#1b4324] px-3 py-2 text-xs font-bold hover:bg-emerald-50 cursor-pointer disabled:opacity-40"
+                      >
+                        <PenLine className="w-4 h-4" /> Assinar como {signerName || '...'}
+                      </button>
+                    </>
                   )}
-                </div>
-              ) : (
-                <div className="flex flex-col md:flex-row gap-3 md:items-end">
-                  <Field label="Nome / Função" className="flex-1">
-                    <input
-                      className={inputCls}
-                      placeholder={`${signerName || 'Seu nome'} / Função`}
-                      value={data.solicitanteNome}
-                      onChange={e => set('solicitanteNome', e.target.value)}
-                    />
-                  </Field>
-                  <button
-                    type="button"
-                    disabled={!signerName}
-                    onClick={() =>
-                      setData(d => ({
-                        ...d,
-                        solicitanteNome: d.solicitanteNome || signerName,
-                        solicitanteAssinatura: signerName,
-                        solicitanteData: today()
-                      }))
-                    }
-                    className="inline-flex items-center justify-center gap-2 rounded-lg border-2 border-dashed border-[#1b4324]/40 text-[#1b4324] px-4 py-2.5 text-xs font-bold hover:bg-emerald-50 cursor-pointer disabled:opacity-40"
-                  >
-                    <PenLine className="w-4 h-4" /> Assinar como {signerName || '...'}
-                  </button>
-                </div>
-              )}
-            </fieldset>
+                </fieldset>
+
+                {/* Aprovador (somente SGI) */}
+                <fieldset disabled={sgiLocked} className="rounded-lg border border-slate-200 p-3 space-y-2.5 min-w-0">
+                  <span className="text-[11px] uppercase font-bold text-slate-500 flex items-center gap-1.5">
+                    Aprovador da Mudança
+                    {sgiLocked && <Lock className="w-3 h-3 text-slate-400" />}
+                  </span>
+                  {data.aprovadorAssinatura ? (
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="min-w-0">
+                        <span className="font-serif italic text-xl text-[#1b4324] block truncate">{data.aprovadorAssinatura}</span>
+                        <span className="block text-[11px] text-slate-500 truncate">
+                          {data.aprovadorNome} • {data.aprovadorData && new Date(data.aprovadorData + 'T00:00').toLocaleDateString('pt-BR')}
+                        </span>
+                      </div>
+                      {!sgiLocked && (
+                        <button
+                          type="button"
+                          onClick={() => setData(d => ({ ...d, aprovadorAssinatura: '', aprovadorData: '' }))}
+                          className="text-[11px] font-bold text-slate-400 hover:text-rose-600 cursor-pointer shrink-0"
+                        >
+                          Remover
+                        </button>
+                      )}
+                    </div>
+                  ) : sgiLocked ? (
+                    <p className="text-xs text-slate-400 italic py-2">Aguardando aprovação da equipe de SGI.</p>
+                  ) : (
+                    <>
+                      <input
+                        className={inputCls}
+                        placeholder="Nome / Função do aprovador"
+                        value={data.aprovadorNome}
+                        onChange={e => set('aprovadorNome', e.target.value)}
+                      />
+                      <button
+                        type="button"
+                        disabled={!(data.aprovadorNome || currentUserName)}
+                        onClick={() =>
+                          setData(d => ({
+                            ...d,
+                            aprovadorNome: d.aprovadorNome || currentUserName || '',
+                            aprovadorAssinatura: (d.aprovadorNome || currentUserName || '').split('/')[0].trim(),
+                            aprovadorData: today()
+                          }))
+                        }
+                        className="w-full inline-flex items-center justify-center gap-2 rounded-lg border-2 border-dashed border-[#1b4324]/40 text-[#1b4324] px-3 py-2 text-xs font-bold hover:bg-emerald-50 cursor-pointer disabled:opacity-40"
+                      >
+                        <PenLine className="w-4 h-4" /> Assinar aprovação
+                      </button>
+                    </>
+                  )}
+                </fieldset>
+              </div>
+            </div>
 
             {/* Resumo rápido antes do envio */}
             {isNew && (
@@ -696,72 +761,6 @@ export default function MocForm({ initialData, isSgiAdmin, isEditing, currentUse
         return (
           <fieldset disabled={sgiLocked} className="space-y-6">
             {sgiLocked && <SgiLockNotice />}
-            {/* Aprovador (Validação final - linha 2) */}
-            <div className="rounded-xl border border-slate-200 p-4 space-y-3">
-              <span className="text-xs font-bold uppercase tracking-wide text-slate-600">Validação final</span>
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
-                <div className="rounded-lg bg-slate-50 border border-slate-200 p-3">
-                  <span className="text-[10px] uppercase font-bold text-slate-400 block">Solicitante da Mudança</span>
-                  {data.solicitanteAssinatura ? (
-                    <>
-                      <span className="font-serif italic text-lg text-[#1b4324] block">{data.solicitanteAssinatura}</span>
-                      <span className="text-slate-500">
-                        {data.solicitanteNome} • {data.solicitanteData && new Date(data.solicitanteData + 'T00:00').toLocaleDateString('pt-BR')}
-                      </span>
-                    </>
-                  ) : (
-                    <span className="text-slate-400 italic">Não assinado</span>
-                  )}
-                </div>
-                <div className="rounded-lg border border-slate-200 p-3 space-y-2">
-                  <span className="text-[10px] uppercase font-bold text-slate-400 block">Aprovador da Mudança</span>
-                  {data.aprovadorAssinatura ? (
-                    <div className="flex items-center justify-between gap-2">
-                      <div>
-                        <span className="font-serif italic text-lg text-[#1b4324] block">{data.aprovadorAssinatura}</span>
-                        <span className="text-slate-500">
-                          {data.aprovadorNome} • {data.aprovadorData && new Date(data.aprovadorData + 'T00:00').toLocaleDateString('pt-BR')}
-                        </span>
-                      </div>
-                      {!sgiLocked && (
-                        <button
-                          type="button"
-                          onClick={() => setData(d => ({ ...d, aprovadorAssinatura: '', aprovadorData: '' }))}
-                          className="text-[11px] font-bold text-slate-400 hover:text-rose-600 cursor-pointer"
-                        >
-                          Remover
-                        </button>
-                      )}
-                    </div>
-                  ) : (
-                    <>
-                      <input
-                        className={inputCls}
-                        placeholder="Nome / Função do aprovador"
-                        value={data.aprovadorNome}
-                        onChange={e => set('aprovadorNome', e.target.value)}
-                      />
-                      <button
-                        type="button"
-                        disabled={!(data.aprovadorNome || currentUserName)}
-                        onClick={() =>
-                          setData(d => ({
-                            ...d,
-                            aprovadorNome: d.aprovadorNome || currentUserName || '',
-                            aprovadorAssinatura: (d.aprovadorNome || currentUserName || '').split('/')[0].trim(),
-                            aprovadorData: today()
-                          }))
-                        }
-                        className="w-full inline-flex items-center justify-center gap-2 rounded-lg border-2 border-dashed border-[#1b4324]/40 text-[#1b4324] px-3 py-2 font-bold hover:bg-emerald-50 cursor-pointer disabled:opacity-40"
-                      >
-                        <PenLine className="w-4 h-4" /> Assinar aprovação
-                      </button>
-                    </>
-                  )}
-                </div>
-              </div>
-            </div>
-
             <div className="space-y-4">
               <span className="text-xs font-bold uppercase tracking-wide text-slate-600 block">Eficácia da mudança implementada</span>
               <Field label="A mudança atingiu o objetivo proposto?">
@@ -948,6 +947,7 @@ export default function MocForm({ initialData, isSgiAdmin, isEditing, currentUse
 
             <div className="flex items-center gap-2">
               <span className="hidden md:inline text-[10px] text-slate-400 mr-1">Ctrl + Enter para avançar</span>
+              {(isLast || step.id === 'cronograma') && <MocPdfButton data={data} />}
               {((isEditing && isSgiAdmin && !isLast) || (isNew && step.id === 'cronograma' && !isLast)) && (
                 <button
                   type="submit"
