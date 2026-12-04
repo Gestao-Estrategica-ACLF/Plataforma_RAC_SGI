@@ -28,6 +28,8 @@ import {
   ClipboardList,
   Columns3,
   LayoutGrid,
+  UserCog,
+  FilePlus2,
 } from 'lucide-react';
 import { Usuario, Obra, Perfil, RAC } from '../types';
 import { INITIAL_SGI_RECORDS, SgiRecord, MocFormData, emptyMocForm, getPipeline, isDoneStatus, normalizeSgiRecords } from '../data/mockSgiModules';
@@ -36,6 +38,7 @@ import PageHeader from './PageHeader';
 import * as db from '../lib/db';
 import MocForm from './MocForm';
 import MocPdfButton from './MocPdfButton';
+import QuickShortcuts, { Shortcut } from './QuickShortcuts';
 import logoImg from '../../img/logo_aclf_horizontal_cor.png';
 
 interface SgiHubProps {
@@ -45,7 +48,9 @@ interface SgiHubProps {
   userProfile: Perfil | undefined;
   obras: Obra[];
   racList?: RAC[];
-  onSelectTab: (tab: 'portal' | 'dashboard' | 'list' | 'maintenance') => void;
+  onSelectTab: (tab: 'portal' | 'dashboard' | 'list' | 'maintenance' | 'settings') => void;
+  /** Abre uma RAC em branco (só aparece para quem pode criar) */
+  onNewRac?: () => void;
   navRequest?: { target: 'hub' | 'mudanca' | 'mapeamento'; nonce: number } | null;
   onNavConsumed?: () => void;
   onViewChange?: (view: 'hub' | 'mudanca' | 'mapeamento') => void;
@@ -58,6 +63,7 @@ export default function SgiHub({
   obras, 
   racList,
   onSelectTab,
+  onNewRac,
   navRequest,
   onNavConsumed,
   onViewChange
@@ -407,6 +413,34 @@ export default function SgiHub({
   const currentObraObject = obras.find(o => o.id === activeObraId);
   const isObraLocked = currentUser.obraId !== 'all';
 
+  // ---------- Atalhos rápidos da tela inicial ----------
+  const openModule = (mod: NonNullable<typeof activeModule>, sub: 'form' | 'movements' | 'dashboard') => {
+    setActiveModule(mod);
+    setActiveSubTab(sub);
+    setCurrentScreen('module');
+    window.scrollTo({ top: 0 });
+  };
+  const shortcuts: Shortcut[] = [
+    ...(onNewRac && (userProfile?.canCreateRac ?? false)
+      ? [{ id: 'nova-rac', label: 'Abrir nova RAC', description: 'Registrar uma nova Ação Corretiva', icon: FilePlus2, iconClassName: 'bg-amber-50 text-amber-600', onClick: onNewRac }]
+      : []),
+    {
+      id: 'nova-mudanca', label: 'Nova Gestão de Mudança', description: 'Preencher o formulário FORM.92', icon: RefreshCw, iconClassName: 'bg-cyan-50 text-cyan-600',
+      onClick: () => { setEditingMocId(null); setMocFormKey(k => k + 1); openModule('mudanca', 'form'); },
+    },
+    { id: 'ver-racs', label: 'Ver registros RAC', description: 'Consultar e acompanhar as RACs', icon: FileText, iconClassName: 'bg-amber-50 text-amber-700', onClick: () => onSelectTab('list') },
+    { id: 'dashboard', label: 'Dashboard SGI', description: 'Indicadores e gráficos das RACs', icon: BarChart3, iconClassName: 'bg-emerald-50 text-[#1b4324]', onClick: () => onSelectTab('dashboard') },
+    { id: 'riscos', label: 'Gestão de Riscos', description: 'Registrar e classificar riscos (SGR)', icon: ShieldAlert, iconClassName: 'bg-rose-50 text-rose-600', onClick: () => openModule('processo_riscos', 'form') },
+    { id: 'oportunidades', label: 'Oportunidades', description: 'Ideias e melhorias de escopo', icon: Compass, iconClassName: 'bg-teal-50 text-teal-600', onClick: () => openModule('processo_oportunidades', 'movements') },
+    { id: 'acoes', label: 'Ações de Melhoria', description: 'Acompanhar as ações em andamento', icon: CheckSquare, iconClassName: 'bg-purple-50 text-purple-600', onClick: () => openModule('processo_acoes', 'movements') },
+    { id: 'fluxo', label: 'Fluxo de Processos', description: 'Passagens entre os setores', icon: GitBranch, iconClassName: 'bg-indigo-50 text-indigo-600', onClick: () => openModule('processo_fluxo', 'movements') },
+    { id: 'pdf', label: 'PDF Consolidado', description: 'Gerar o relatório geral do SGI', icon: Printer, iconClassName: 'bg-slate-100 text-slate-700', onClick: () => setIsReportOpen(true) },
+    { id: 'conta', label: 'Minha conta', description: 'Nome, foto e senha', icon: UserCog, iconClassName: 'bg-slate-100 text-slate-700', onClick: () => onSelectTab('settings') },
+    ...(userProfile?.canAccessMaintenance
+      ? [{ id: 'manutencao', label: 'Manutenção', description: 'Usuários, obras e perfis', icon: Sliders, iconClassName: 'bg-slate-100 text-slate-700', onClick: () => onSelectTab('maintenance') }]
+      : []),
+  ];
+
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-8" id="sgi-hub-container">
       
@@ -473,7 +507,7 @@ export default function SgiHub({
               id="card-registros"
             >
               <div className="p-6 flex-grow space-y-4">
-                <div className="h-12 w-12 bg-amber-50 rounded-xl flex items-center justify-center text-amber-600 group-hover:scale-105 transition-transform">
+                <div className="h-12 w-12 bg-emerald-50 rounded-xl flex items-center justify-center text-[#1b4324] group-hover:scale-105 transition-transform">
                   <AlertTriangle className="h-6 w-6" />
                 </div>
                 <div className="space-y-1">
@@ -502,7 +536,7 @@ export default function SgiHub({
               id="card-moc"
             >
               <div className="p-6 flex-grow space-y-4">
-                <div className="h-12 w-12 bg-cyan-50 rounded-xl flex items-center justify-center text-cyan-600 group-hover:scale-105 transition-transform">
+                <div className="h-12 w-12 bg-emerald-50 rounded-xl flex items-center justify-center text-[#1b4324] group-hover:scale-105 transition-transform">
                   <RefreshCw className="h-6 w-6" />
                 </div>
                 <div className="space-y-1">
@@ -546,6 +580,10 @@ export default function SgiHub({
                 <ChevronRight className="h-4 w-4 group-hover:translate-x-1 transition-transform" />
               </div>
             </div>
+          </div>
+
+          <div className="pt-2">
+            <QuickShortcuts shortcuts={shortcuts} storageKey={`sgi_atalhos_v2_${currentUser.id}`} />
           </div>
         </div>
       )}

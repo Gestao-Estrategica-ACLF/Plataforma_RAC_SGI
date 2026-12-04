@@ -19,16 +19,16 @@ import {
 } from 'lucide-react';
 import { AnimatePresence, MotionConfig, motion } from 'motion/react';
 import { Usuario } from '../types';
+import { Avatar } from './UserSettings';
 import logoImg from '../../img/logo_aclf_horizontal_cor.png';
 
-type TabId = 'portal' | 'dashboard' | 'list' | 'maintenance';
+type TabId = 'portal' | 'dashboard' | 'list' | 'maintenance' | 'settings';
 
 interface HeaderProps {
   activeTab: TabId;
   setActiveTab: (tab: TabId) => void;
   onNewRac: () => void;
   currentUser: Usuario;
-  obraName: string;
   profileName: string;
   hasMaintenanceAccess: boolean;
   onLogout: () => void;
@@ -47,7 +47,6 @@ export default function Header({
   setActiveTab,
   onNewRac,
   currentUser,
-  obraName,
   profileName,
   hasMaintenanceAccess,
   onLogout,
@@ -89,13 +88,6 @@ export default function Header({
     setMobileOpen(false);
   };
 
-  const initials = currentUser.name
-    .replace(/\(.*?\)/g, '')
-    .split(/\s+/)
-    .filter(Boolean)
-    .slice(0, 2)
-    .map(p => p[0]?.toUpperCase())
-    .join('');
 
   // ---------- Peças ----------
   /** Dica em pílula escura, exibida ao lado do item no modo recolhido */
@@ -153,10 +145,6 @@ export default function Header({
     </button>
   );
 
-  const SectionTitle = ({ children }: { children: string }) => (
-    <span className="block px-2.5 pt-6 pb-1.5 text-sm font-semibold text-slate-400">{children}</span>
-  );
-
   const renderSidebar = (isCollapsed: boolean, isMobile: boolean) => (
     <div className="flex flex-col h-full">
       {/* Topo: título + alternar barra */}
@@ -174,7 +162,7 @@ export default function Header({
                   animate={{ opacity: 1, x: 0, scale: 1, transition: { duration: 0.35, delay: 0.1, ease: 'easeOut' } }}
                   exit={{ opacity: 0, x: -28, scale: 0.85, transition: { duration: 0.22, ease: 'easeIn' } }}
                   className="absolute inset-y-0 left-4 flex items-center cursor-pointer origin-left"
-                  title="Ir para o Início"
+                  title="Ir para o Menu Inicial"
                 >
                   <img src={logoImg} alt="Grupo ACLF Empreendimentos" className="h-7 w-auto max-w-none object-contain" />
                 </motion.button>
@@ -199,7 +187,7 @@ export default function Header({
       <nav className={`flex-grow px-2 pb-3 ${isCollapsed ? 'overflow-visible space-y-1' : 'overflow-y-auto space-y-0.5'}`}>
         <Item
           id="nav-portal"
-          label="Início Portal"
+          label="Menu Inicial"
           icon={LayoutGrid}
           active={activeTab === 'portal' && (!activeSgiView || activeSgiView === 'hub')}
           onClick={() => navigate('portal')}
@@ -252,34 +240,33 @@ export default function Header({
             isCollapsed={isCollapsed}
           />
         )}
-
-        {!isCollapsed && (
-          <>
-            <SectionTitle>Escopo de acesso</SectionTitle>
-            <div className="px-2.5 py-1.5 text-sm text-slate-800 truncate" title={obraName}>
-              {obraName}
-            </div>
-          </>
-        )}
       </nav>
 
       {/* Rodapé: usuário + sair */}
       <div className={`shrink-0 border-t border-slate-200/80 p-2 ${isCollapsed ? 'flex flex-col items-center gap-1' : ''}`}>
         {isCollapsed && <Item id="header-logout-btn" label="Sair" icon={LogOut} onClick={onLogout} isCollapsed />}
         <div
-          className={`group relative flex items-center rounded-lg hover:bg-slate-200/60 transition-colors ${
-            isCollapsed ? 'w-10 h-10 justify-center' : 'gap-2.5 px-2 py-2'
-          }`}
+          className={`group relative flex items-center rounded-lg transition-colors ${
+            activeTab === 'settings' ? 'bg-[#1b4324]/[0.08]' : 'hover:bg-slate-200/60'
+          } ${isCollapsed ? 'w-10 h-10 justify-center' : 'gap-2.5 px-2 py-2'}`}
         >
-          <span className="w-8 h-8 rounded-full bg-[#1b4324] text-white text-[11px] font-black flex items-center justify-center shrink-0">
-            {initials}
-          </span>
-          {!isCollapsed && (
-            <span className="min-w-0 flex-1">
-              <span className="block text-sm font-semibold text-slate-900 truncate leading-tight">{currentUser.name}</span>
-              <span className="block text-xs text-slate-500 truncate">{profileName}</span>
-            </span>
-          )}
+          {/* Clicar na foto/nome abre as Configurações */}
+          <button
+            id="nav-settings"
+            type="button"
+            onClick={() => navigate('settings')}
+            className={`flex items-center min-w-0 cursor-pointer text-left ${isCollapsed ? 'justify-center' : 'gap-2.5 flex-1'}`}
+            aria-label="Configurações da minha conta"
+            title={isCollapsed ? undefined : 'Configurações da minha conta'}
+          >
+            <Avatar user={currentUser} size={32} />
+            {!isCollapsed && (
+              <span className="min-w-0 flex-1">
+                <span className="block text-sm font-semibold text-slate-900 truncate leading-tight">{currentUser.name}</span>
+                <span className="block text-xs text-slate-500 truncate">{profileName}</span>
+              </span>
+            )}
+          </button>
           {!isCollapsed && (
             <button
               id="header-logout-btn"
@@ -292,7 +279,7 @@ export default function Header({
               <LogOut className="w-4 h-4" />
             </button>
           )}
-          {isCollapsed && <Tooltip label={`${currentUser.name} • ${profileName}`} />}
+          {isCollapsed && <Tooltip label={`Configurações • ${currentUser.name}`} />}
         </div>
       </div>
     </div>

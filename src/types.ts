@@ -106,6 +106,7 @@ export interface Usuario {
   password?: string;
   setor?: string; // Setor informado no cadastro
   status?: 'ativo' | 'pendente' | 'recusado'; // pendente = aguardando aprovação do SGI
+  avatar?: string; // Foto (data URL), alterada pelo próprio usuário em Configurações
 }
 
 export interface EmailConfig {

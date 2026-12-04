@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { SECTORS } from '../data/mockData';
+import ForgotPasswordModal from './ForgotPasswordModal';
 import logoImg from '../../img/logo_aclf_vertical_cor.png';
 import logoContorno from '../../img/logo_aclf_simbolo_contorno.png';
 import { 
@@ -27,7 +28,11 @@ import {
   RefreshCw,
   GitBranch,
   BarChart3,
-  Mail
+  Mail,
+  Scale,
+  HeartHandshake,
+  Users,
+  Rocket
 } from 'lucide-react';
 
 // Slides do carrossel com as funcionalidades da ferramenta
@@ -86,6 +91,15 @@ interface LoginProps {
   onSignUp: (dados: { nome: string; email: string; senha: string; setor: string }) => Promise<{ precisaConfirmarEmail: boolean }>;
   onResendConfirmation: (email: string) => Promise<void>;
 }
+
+/** Valores da ACLF exibidos no rodapé do painel do login */
+const VALORES = [
+  { label: 'Ética e transparência', icon: Scale },
+  { label: 'Visão de dono', icon: Eye },
+  { label: 'Foco no cliente', icon: HeartHandshake },
+  { label: 'Juntos somos mais fortes', icon: Users },
+  { label: 'Empreendedorismo', icon: Rocket },
+];
 
 export default function Login({ onLogin, onForgotPassword, externalError, onSignUp, onResendConfirmation }: LoginProps) {
   const [resending, setResending] = useState(false);
@@ -197,23 +211,15 @@ export default function Login({ onLogin, onForgotPassword, externalError, onSign
     }
   };
 
-  const handleForgot = async () => {
-    if (!username.includes('@')) {
-      setErrorMessage('Digite seu e-mail no campo acima e clique novamente em "Esqueci minha senha".');
-      return;
-    }
-    try {
-      await onForgotPassword(username);
-      setErrorMessage(null);
-      alert(`Enviamos um link de redefinição de senha para ${username}.`);
-    } catch (err) {
-      setErrorMessage(err instanceof Error ? err.message : 'Não foi possível enviar o e-mail.');
-    }
-  };
+  const [forgotOpen, setForgotOpen] = useState(false);
 
   return (
     <div id="login-root-container" className="min-h-screen md:h-screen md:overflow-hidden bg-slate-50 flex flex-col md:flex-row leading-normal font-sans antialiased overflow-x-hidden">
       
+      {forgotOpen && (
+        <ForgotPasswordModal initialEmail={username} onClose={() => setForgotOpen(false)} onSend={onForgotPassword} />
+      )}
+
       {/* Dynamic SVG color matrix filter to eliminate white background from JPEG logos on dark screens */}
       <svg width="0" height="0" style={{ position: 'absolute', width: 0, height: 0 }} aria-hidden="true">
         <defs>
@@ -402,7 +408,7 @@ export default function Login({ onLogin, onForgotPassword, externalError, onSign
                 </label>
                 <div className="relative rounded-xl shadow-xs">
                   <div className="absolute inset-y-0 left-0 pl-4 flex items-center pointer-events-none text-slate-400">
-                    <span className="text-lg font-bold">@</span>
+                    <Mail className="h-4.5 w-4.5" />
                   </div>
                   <input
                     type="text"
@@ -452,7 +458,7 @@ export default function Login({ onLogin, onForgotPassword, externalError, onSign
                   />
                   <span>Lembrar-me</span>
                 </label>
-                <a href="#forgot" onClick={(e) => { e.preventDefault(); handleForgot(); }} className="font-extrabold text-[#1b4324] hover:underline">
+                <a href="#forgot" onClick={(e) => { e.preventDefault(); setForgotOpen(true); }} className="font-extrabold text-[#1b4324] hover:underline">
                   Esqueci minha senha
                 </a>
               </div>
@@ -588,41 +594,17 @@ export default function Login({ onLogin, onForgotPassword, externalError, onSign
           </div>
         </div>
 
-        {/* Bottom Horizontal Pillars from SGI precisely replacing original network infrastructure tabs */}
-        <div className="relative z-10 grid grid-cols-2 lg:grid-cols-4 gap-4 pt-5 border-t border-emerald-200/50 mt-5">
-          
-          <div className="flex items-center space-x-2 text-slate-700 group">
-            <LineChart className="w-4 h-4 text-[#1b4324] shrink-0" />
-            <div>
-              <p className="text-xs font-black text-slate-900 uppercase tracking-wider leading-none">Gestão</p>
-              <p className="text-[9px] text-slate-500 mt-0.5 font-semibold">Indicadores de Qualidade</p>
-            </div>
-          </div>
-
-          <div className="flex items-center space-x-2 text-slate-700 group">
-            <Shield className="w-4 h-4 text-[#1b4324] shrink-0" />
-            <div>
-              <p className="text-xs font-black text-slate-900 uppercase tracking-wider leading-none">Segurança</p>
-              <p className="text-[9px] text-slate-500 mt-0.5 font-semibold">Conformidade de campo</p>
-            </div>
-          </div>
-
-          <div className="flex items-center space-x-2 text-slate-700 group">
-            <CheckCircle className="w-4 h-4 text-[#1b4324] shrink-0" />
-            <div>
-              <p className="text-xs font-black text-slate-900 uppercase tracking-wider leading-none">Qualidade</p>
-              <p className="text-[9px] text-slate-500 mt-0.5 font-semibold">Auditorias Integradas SGI</p>
-            </div>
-          </div>
-
-          <div className="flex items-center space-x-2 text-slate-700 group">
-            <FileText className="w-4 h-4 text-[#1b4324] shrink-0" />
-            <div>
-              <p className="text-xs font-black text-slate-900 uppercase tracking-wider leading-none">Obras</p>
-              <p className="text-[9px] text-slate-500 mt-0.5 font-semibold">SGI nas filiais e canteiros</p>
-            </div>
-          </div>
-
+        {/* Valores da empresa */}
+        <div className="relative z-10 pt-5 border-t border-emerald-200/50 mt-5">
+          <p className="text-[10px] font-bold text-slate-500 uppercase tracking-[0.18em] mb-3">Nossos valores</p>
+          <ul className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-5 gap-x-4 gap-y-3">
+            {VALORES.map(({ label, icon: Icon }) => (
+              <li key={label} className="flex items-center gap-2 min-w-0">
+                <Icon className="w-4 h-4 text-[#1b4324] shrink-0" />
+                <span className="text-[11px] font-black text-slate-900 uppercase tracking-wider leading-tight">{label}</span>
+              </li>
+            ))}
+          </ul>
         </div>
 
       </div>

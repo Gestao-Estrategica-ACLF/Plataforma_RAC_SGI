@@ -12,6 +12,7 @@ import Maintenance from './components/Maintenance';
 import Login from './components/Login';
 import NewPassword from './components/NewPassword';
 import SgiHub from './components/SgiHub';
+import UserSettings from './components/UserSettings';
 import { RAC, Usuario, Obra, Perfil } from './types';
 import { normalizeRacSector } from './data/mockData';
 import * as db from './lib/db';
@@ -31,7 +32,7 @@ import {
 import { getStoredEmailConfig, cacheEmailConfig } from './data/emailConfig';
 
 export default function App() {
-  const [activeTab, setActiveTab] = useState<'portal' | 'dashboard' | 'list' | 'maintenance'>('portal');
+  const [activeTab, setActiveTab] = useState<'portal' | 'dashboard' | 'list' | 'maintenance' | 'settings'>('portal');
   // Navegação da barra lateral para telas internas do Portal SGI
   const [sgiNav, setSgiNav] = useState<{ target: 'hub' | 'mudanca' | 'mapeamento'; nonce: number } | null>(null);
   const [sgiView, setSgiView] = useState<'hub' | 'mudanca' | 'mapeamento'>('hub');
@@ -368,7 +369,6 @@ export default function App() {
         }}
         onNewRac={handleCreateNewRac}
         currentUser={currentUser}
-        obraName={currentUserObraName}
         profileName={userProfile?.name || 'Leitor'}
         hasMaintenanceAccess={userProfile?.canAccessMaintenance ?? false}
         onLogout={handleLogout}
@@ -421,6 +421,7 @@ export default function App() {
             obras={obrasList}
             racList={racList.map(normalizeRacSector)}
             onSelectTab={(tab) => setActiveTab(tab)}
+            onNewRac={handleCreateNewRac}
             navRequest={sgiNav}
             onNavConsumed={() => setSgiNav(null)}
             onViewChange={setSgiView}
@@ -446,6 +447,22 @@ export default function App() {
             canCreateRac={userProfile?.canCreateRac ?? false}
             canDeleteRac={userProfile?.canDeleteRac ?? false}
             onBackToPortal={() => setActiveTab('portal')}
+          />
+        ) : activeTab === 'settings' ? (
+          <UserSettings
+            currentUser={currentUser}
+            profileName={userProfile?.name || 'Leitor'}
+            obraName={currentUserObraName}
+            onBack={() => setActiveTab('portal')}
+            onSaveProfile={async dados => {
+              await db.updateMyProfile(dados);
+              const me = await db.fetchMyUser(currentUser.email || '');
+              if (me) {
+                setCurrentUser(me);
+                setUsuariosList(list => list.map(u => (u.id === me.id ? me : u)));
+              }
+            }}
+            onSendPasswordReset={() => db.sendPasswordReset(currentUser.email || '')}
           />
         ) : activeTab === 'maintenance' && userProfile?.canAccessMaintenance ? (
           /* Maintenance Control Panel (Obras, Users, Profiles) */

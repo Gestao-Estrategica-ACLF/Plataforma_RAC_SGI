@@ -19,7 +19,7 @@ type PerfilRow = {
   pode_acessar_manutencao: boolean;
   admin_sgi: boolean;
 };
-type UsuarioRow = { id: string; email: string; nome: string; perfil_id: string; obra_id: string; ativo: boolean; setor: string | null; status: 'ativo' | 'pendente' | 'recusado' };
+type UsuarioRow = { id: string; email: string; nome: string; perfil_id: string; obra_id: string; ativo: boolean; setor: string | null; status: 'ativo' | 'pendente' | 'recusado'; avatar?: string | null };
 
 const obraFromRow = (r: ObraRow): Obra => ({ id: r.id, name: r.nome, code: r.codigo, location: r.localizacao || undefined });
 const obraToRow = (o: Obra): ObraRow => ({ id: o.id, nome: o.name, codigo: o.code, localizacao: o.location || null });
@@ -55,7 +55,8 @@ const usuarioFromRow = (r: UsuarioRow): Usuario => ({
   perfilId: r.perfil_id,
   obraId: r.obra_id,
   setor: r.setor || undefined,
-  status: r.status
+  status: r.status,
+  avatar: r.avatar || undefined
 });
 const usuarioToRow = (u: Usuario) => ({
   id: u.id,
@@ -115,8 +116,14 @@ export async function getSessionEmail(): Promise<string | null> {
   return data.session?.user?.email?.toLowerCase() || null;
 }
 
+/** Confere se o e-mail tem conta no Gestor de RAC e envia o link para criar uma nova senha */
 export async function sendPasswordReset(email: string) {
-  const { error } = await supabase.auth.resetPasswordForEmail(email.trim(), { redirectTo: window.location.origin });
+  const { data: situacao, error: erroConsulta } = await supabase.rpc('situacao_email_recuperacao', { p_email: email.trim() });
+  if (erroConsulta) throw new Error('Não foi possível verificar o e-mail agora. Tente novamente em instantes.');
+  if (situacao === 'sem_cadastro') throw new Error('Não existe usuário com este e-mail.');
+  if (situacao === 'sem_conta')
+    throw new Error('Este e-mail está liberado no Gestor de RAC, mas a conta de acesso ainda não foi criada. Use "Criar conta" na tela de login.');
+  const { error } = await supabase.auth.resetPasswordForEmail(email.trim().toLowerCase(), { redirectTo: window.location.origin });
   if (error) throw new Error(erroDeEnvio(error.message) || error.message);
 }
 
@@ -175,6 +182,18 @@ export async function signUp(params: { nome: string; email: string; senha: strin
 
 export const EMAIL_JA_EXISTE =
   'Já existe uma conta com este e-mail. Se você já usa outra ferramenta do setor, entre com a mesma senha ou peça acesso à equipe de SGI.';
+
+// ---------------- Minha conta (Configurações) ----------------
+/** Altera nome e foto do próprio usuário (setor, perfil, obra e e-mail ficam com a Manutenção) */
+export async function updateMyProfile(dados: { nome: string; avatar: string | null }) {
+  // O setor atual é reenviado sem mudança: a pessoa não pode alterá-lo
+  const { data: atual } = await supabase.from('usuarios').select('setor').ilike('email', (await getSessionEmail()) || '').maybeSingle();
+  const { error } = await supabase.rpc('atualizar_meu_perfil', { p_nome: dados.nome, p_setor: (atual as { setor: string | null } | null)?.setor || '', p_avatar: dados.avatar || '' });
+  if (!error) return;
+  if (/nome entre/i.test(error.message)) throw new Error('Informe um nome entre 2 e 120 caracteres.');
+  if (/avatar_tamanho/i.test(error.message)) throw new Error('A foto ficou grande demais. Tente outra imagem.');
+  throw new Error('Não foi possível salvar seus dados. Tente novamente.');
+}
 
 // ---------------- Carga inicial ----------------
 export async function fetchAll() {

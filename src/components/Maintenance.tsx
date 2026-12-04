@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { Obra, Perfil, Usuario } from '../types';
+import { SECTORS } from '../data/mockData';
 import { 
   Building, 
   Users, 
@@ -48,9 +49,9 @@ export default function Maintenance({
   const [editingObraId, setEditingObraId] = useState<string | null>(null);
   const [editingObraData, setEditingObraData] = useState({ name: '', code: '', location: '' });
 
-  const [newUsuario, setNewUsuario] = useState({ name: '', username: '', email: '', password: '', status: 'Active', perfilId: '', obraId: '' });
+  const [newUsuario, setNewUsuario] = useState({ name: '', username: '', email: '', password: '', status: 'Active', perfilId: '', obraId: '', setor: '' });
   const [editingUsuarioId, setEditingUsuarioId] = useState<string | null>(null);
-  const [editingUsuarioData, setEditingUsuarioData] = useState({ name: '', username: '', email: '', password: '', perfilId: '', obraId: '' });
+  const [editingUsuarioData, setEditingUsuarioData] = useState({ name: '', username: '', email: '', password: '', perfilId: '', obraId: '', setor: '' });
 
   const [newPerfil, setNewPerfil] = useState({
     name: '',
@@ -165,11 +166,12 @@ export default function Maintenance({
       username: normalizedEmail.split('@')[0],
       email: normalizedEmail,
       perfilId: newUsuario.perfilId,
-      obraId: newUsuario.obraId
+      obraId: newUsuario.obraId,
+      setor: newUsuario.setor || undefined
     };
 
     setUsuarios([...usuarios, user]);
-    setNewUsuario({ name: '', username: '', email: '', password: '', status: 'Active', perfilId: '', obraId: '' });
+    setNewUsuario({ name: '', username: '', email: '', password: '', status: 'Active', perfilId: '', obraId: '', setor: '' });
     showFeedback('Usuário cadastrado com sucesso!');
   };
 
@@ -181,7 +183,8 @@ export default function Maintenance({
       email: u.email || `${u.username}@aclf.com.br`,
       password: '',
       perfilId: u.perfilId,
-      obraId: u.obraId
+      obraId: u.obraId,
+      setor: u.setor || ''
     });
   };
 
@@ -200,6 +203,7 @@ export default function Maintenance({
     setUsuarios(usuarios.map(u => u.id === id ? { 
       ...u, 
       ...editingUsuarioData,
+      setor: editingUsuarioData.setor || undefined,
       email: normalizedEmail
     } : u));
     setEditingUsuarioId(null);
@@ -525,6 +529,18 @@ export default function Maintenance({
               </div>
 
               <div>
+                <label className="text-xs font-semibold text-slate-600 block mb-1.5">Setor</label>
+                <select
+                  value={newUsuario.setor}
+                  onChange={(e) => setNewUsuario({ ...newUsuario, setor: e.target.value })}
+                  className="w-full text-xs border border-slate-200 p-2.5 rounded focus:outline-none focus:ring-1 focus:ring-slate-900 bg-white font-medium"
+                >
+                  <option value="">Selecione o Setor...</option>
+                  {SECTORS.map(s => <option key={s} value={s}>{s}</option>)}
+                </select>
+              </div>
+
+              <div>
                 <label className="text-xs font-semibold text-slate-600 block mb-1.5">Perfil de Permissões</label>
                 <select
                   value={newUsuario.perfilId}
@@ -595,6 +611,20 @@ export default function Maintenance({
                             />
                             <Mail className="w-3.5 h-3.5 text-slate-400 absolute left-2 top-2" />
                           </div>
+                        </div>
+                        <div className="space-y-1">
+                          <label className="text-[9px] font-bold text-slate-400 font-mono">SETOR</label>
+                          <select
+                            value={editingUsuarioData.setor}
+                            onChange={(e) => setEditingUsuarioData({ ...editingUsuarioData, setor: e.target.value })}
+                            className="w-full text-xs border border-slate-300 p-1.5 rounded"
+                          >
+                            <option value="">Não informado</option>
+                            {editingUsuarioData.setor && !SECTORS.includes(editingUsuarioData.setor) && (
+                              <option value={editingUsuarioData.setor}>{editingUsuarioData.setor}</option>
+                            )}
+                            {SECTORS.map(s => <option key={s} value={s}>{s}</option>)}
+                          </select>
                         </div>
                         <div className="space-y-1">
                           <label className="text-[9px] font-bold text-slate-400 font-mono">PERFIL DE PERMISSÃO</label>
