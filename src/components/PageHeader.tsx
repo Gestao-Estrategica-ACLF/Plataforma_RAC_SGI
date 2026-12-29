@@ -12,7 +12,7 @@ interface PageHeaderProps {
   /** Cor do ícone (classe Tailwind). Padrão: verde ACLF */
   iconClassName?: string;
   title: string;
-  /** Texto pequeno acima do título (ex: "Portal SGI") */
+  /** Texto pequeno acima do título (ex: "SGIntegra") */
   caption?: string;
   /** Selo opcional ao lado do texto pequeno */
   badge?: React.ReactNode;
@@ -28,7 +28,7 @@ export const BackButton = ({ onClick }: { onClick: () => void }) => (
   <button
     type="button"
     onClick={onClick}
-    className="inline-flex items-center gap-1.5 bg-[#1b4324] hover:bg-[#245a30] text-white text-sm font-semibold pl-2.5 pr-3.5 py-1.5 rounded-xl shadow-sm hover:shadow cursor-pointer transition-all group"
+    className="inline-flex items-center gap-1.5 bg-[color:var(--brand)] hover:bg-[color:var(--brand-light)] text-white text-sm font-semibold pl-2.5 pr-3.5 py-1.5 rounded-xl shadow-sm hover:shadow cursor-pointer transition-all group"
   >
     <ArrowLeft className="h-4 w-4 text-white group-hover:-translate-x-0.5 transition-transform" />
     Voltar
@@ -38,9 +38,9 @@ export const BackButton = ({ onClick }: { onClick: () => void }) => (
 /** Cabeçalho padrão das páginas (mesmo formato do título da Gestão de Mudança) */
 export default function PageHeader({
   icon: Icon,
-  iconClassName = 'text-[#1b4324]',
+  iconClassName = 'text-[color:var(--brand-fg)]',
   title,
-  caption = 'Portal SGI',
+  caption = 'SGIntegra',
   badge,
   actions,
   onBack,
@@ -49,7 +49,7 @@ export default function PageHeader({
   return (
     <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3" id={id}>
       <div className="flex items-center gap-3 min-w-0">
-        <div className="w-11 h-11 flex items-center justify-center bg-[#1b4324]/[0.07] rounded-xl shrink-0">
+        <div className="w-11 h-11 flex items-center justify-center bg-[color:var(--brand)]/[0.07] rounded-xl shrink-0">
           <Icon className={`h-5 w-5 ${iconClassName}`} />
         </div>
         <div className="min-w-0">

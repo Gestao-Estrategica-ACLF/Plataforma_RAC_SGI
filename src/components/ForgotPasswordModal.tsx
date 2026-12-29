@@ -72,7 +72,7 @@ export default function ForgotPasswordModal({ initialEmail, onClose, onSend }: F
             <button
               type="button"
               onClick={onClose}
-              className="w-full bg-[#1b4324] hover:bg-[#15341c] text-white py-3 rounded-xl text-sm font-black uppercase tracking-widest cursor-pointer transition-colors"
+              className="w-full bg-[color:var(--brand)] hover:bg-[color:var(--brand-hover)] text-white py-3 rounded-xl text-sm font-black uppercase tracking-widest cursor-pointer transition-colors"
             >
               Voltar ao login
             </button>
@@ -80,7 +80,7 @@ export default function ForgotPasswordModal({ initialEmail, onClose, onSend }: F
         ) : (
           <form onSubmit={submit} className="space-y-5" noValidate>
             <div className="flex items-start gap-3 pr-8">
-              <span className="w-10 h-10 rounded-xl bg-[#1b4324]/[0.07] text-[#1b4324] flex items-center justify-center shrink-0">
+              <span className="w-10 h-10 rounded-xl bg-[color:var(--brand)]/[0.07] text-[color:var(--brand-fg)] flex items-center justify-center shrink-0">
                 <KeyRound className="h-5 w-5" />
               </span>
               <div>
@@ -107,7 +107,7 @@ export default function ForgotPasswordModal({ initialEmail, onClose, onSend }: F
                   onChange={e => setEmail(e.target.value)}
                   placeholder="nome@aclf.com.br"
                   autoComplete="email"
-                  className="block w-full pl-11 pr-4 py-3 bg-slate-50 focus:bg-white border border-slate-200 rounded-xl text-base text-slate-800 placeholder-slate-400 font-semibold focus:outline-none focus:ring-2 focus:ring-[#1b4324]/10 focus:border-[#1b4324] transition-all"
+                  className="block w-full pl-11 pr-4 py-3 bg-slate-50 focus:bg-white border border-slate-200 rounded-xl text-base text-slate-800 placeholder-slate-400 font-semibold focus:outline-none focus:ring-2 focus:ring-[color:var(--brand-fg)]/10 focus:border-[color:var(--brand-fg)] transition-all"
                 />
               </span>
             </label>
@@ -123,7 +123,7 @@ export default function ForgotPasswordModal({ initialEmail, onClose, onSend }: F
               <button
                 type="submit"
                 disabled={sending}
-                className="flex-[2] bg-[#1b4324] hover:bg-[#15341c] disabled:opacity-60 disabled:cursor-wait text-white py-3 rounded-xl text-sm font-black uppercase tracking-widest cursor-pointer transition-colors"
+                className="flex-[2] bg-[color:var(--brand)] hover:bg-[color:var(--brand-hover)] disabled:opacity-60 disabled:cursor-wait text-white py-3 rounded-xl text-sm font-black uppercase tracking-widest cursor-pointer transition-colors"
               >
                 {sending ? 'Enviando...' : 'Enviar link'}
               </button>

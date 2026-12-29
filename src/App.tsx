@@ -13,10 +13,14 @@ import Login from './components/Login';
 import NewPassword from './components/NewPassword';
 import SgiHub from './components/SgiHub';
 import UserSettings from './components/UserSettings';
-import { RAC, Usuario, Obra, Perfil } from './types';
-import { normalizeRacSector } from './data/mockData';
+import ActionPlans from './components/ActionPlans';
+import type { ImportacaoRac } from './components/ImportarDocumentoModal';
+import { RAC, Usuario, Perfil } from './types';
+import { normalizeRacSector, SECTORS } from './data/mockData';
 import * as db from './lib/db';
 import { sortearSaudacao } from './lib/greeting';
+import { useTema } from './lib/tema';
+import { avisar, avisarErro } from './lib/dialogo';
 import { supabase, ABERTO_POR_LINK_DE_SENHA, LINK_DE_EMAIL_INVALIDO } from './lib/supabase';
 import { 
   ShieldCheck, 
@@ -24,48 +28,51 @@ import {
   HelpCircle, 
   FileText, 
   AlertTriangle, 
-  Sparkles,
   RefreshCw,
   X,
-  Mail 
+  MailCheck,
+  MailWarning
 } from 'lucide-react';
-import { getStoredEmailConfig, cacheEmailConfig } from './data/emailConfig';
+import { cacheEmailConfig } from './data/emailConfig';
 
 export default function App() {
-  const [activeTab, setActiveTab] = useState<'portal' | 'dashboard' | 'list' | 'maintenance' | 'settings'>('portal');
-  // Navegação da barra lateral para telas internas do Portal SGI
-  const [sgiNav, setSgiNav] = useState<{ target: 'hub' | 'mudanca' | 'mapeamento'; nonce: number } | null>(null);
-  const [sgiView, setSgiView] = useState<'hub' | 'mudanca' | 'mapeamento'>('hub');
+  const [activeTab, setActiveTab] = useState<'portal' | 'dashboard' | 'list' | 'maintenance' | 'settings' | 'planos'>('portal');
+  // Navegação da barra lateral para telas internas do SGIntegra
+  const [sgiNav, setSgiNav] = useState<{ target: 'hub' | 'mudanca'; nonce: number } | null>(null);
+  const [sgiView, setSgiView] = useState<'hub' | 'mudanca'>('hub');
   const [racList, setRacList] = useState<RAC[]>([]);
   const [selectedRacId, setSelectedRacId] = useState<string | null>(null);
-  const [showWelcomeBanner, setShowWelcomeBanner] = useState(true);
+  // RAC criada pelo botão "Nova RAC" que ainda não foi salva no banco
+  const [newRacId, setNewRacId] = useState<string | null>(null);
+  // RAC aberta a partir de um documento importado: campos que não foram lidos (aviso no formulário)
+  const [racImportPendentes, setRacImportPendentes] = useState<string[] | null>(null);
 
   // Authentication & System Settings State
-  const [emailToast, setEmailToast] = useState<{
-    racCode: string;
-    obra: string;
-    responsibleName?: string;
-    responsibleEmail?: string;
-    recipients: string;
-    smtp: string;
-  } | null>(null);
+  // Aviso discreto com o resultado real do e-mail enviado ao SGI
+  const [emailToast, setEmailToast] = useState<{ ok: boolean; titulo: string; detalhe: string } | null>(null);
+  const emailToastTimer = React.useRef<number | undefined>(undefined);
+  const mostrarEmailToast = (t: { ok: boolean; titulo: string; detalhe: string }) => {
+    setEmailToast(t);
+    window.clearTimeout(emailToastTimer.current);
+    emailToastTimer.current = window.setTimeout(() => setEmailToast(null), t.ok ? 5000 : 8000);
+  };
 
   // ---------- Sessão (Supabase Auth) e dados (schema plataforma_rac_sgi) ----------
   const [currentUser, setCurrentUser] = useState<Usuario | null>(null);
   // Muda a cada login ou F5, e fica igual enquanto a pessoa navega
   const greeting = useMemo(() => (currentUser ? sortearSaudacao(currentUser.name) : ''), [currentUser?.id, currentUser?.name]);
   const [authLoading, setAuthLoading] = useState(true);
+  const { tema, alternarTema } = useTema(!!currentUser);
   const [loginError, setLoginError] = useState<string | null>(
     LINK_DE_EMAIL_INVALIDO ? 'Este link venceu ou já foi usado. Se sua conta já foi confirmada, é só entrar. Se não, peça um novo e-mail.' : null
   );
   const [recovering, setRecovering] = useState(ABERTO_POR_LINK_DE_SENHA);
-  const [obrasList, setObrasList] = useState<Obra[]>([]);
   const [perfisList, setPerfisList] = useState<Perfil[]>([]);
   const [usuariosList, setUsuariosList] = useState<Usuario[]>([]);
 
   const reportError = (e: unknown) => {
     console.error(e);
-    alert(e instanceof Error ? e.message : 'Ocorreu um erro ao comunicar com o banco de dados.');
+    avisarErro(e, 'Ocorreu um erro ao comunicar com o banco de dados.');
   };
 
   /** Carrega o cadastro do usuário logado e todos os dados que ele pode ver */
@@ -76,15 +83,14 @@ export default function App() {
       setCurrentUser(null);
       setLoginError(
         !me
-          ? 'Seu e-mail ainda não está liberado no Gestor de RAC. Solicite o acesso à equipe de SGI.'
+          ? 'Seu e-mail ainda não está liberado no SGIntegra. Solicite o acesso à equipe de SGI.'
           : me.status === 'pendente'
           ? 'Seu cadastro como SGI (administrador) está aguardando a aprovação de alguém da equipe de SGI.'
-          : 'Seu pedido de acesso ao Gestor de RAC foi recusado. Fale com a equipe de SGI.'
+          : 'Seu pedido de acesso ao SGIntegra foi recusado. Fale com a equipe de SGI.'
       );
       return;
     }
     const data = await db.fetchAll();
-    setObrasList(data.obras);
     setPerfisList(data.perfis);
     setUsuariosList(data.usuarios);
     setRacList(data.racs);
@@ -116,7 +122,6 @@ export default function App() {
   const reloadAll = async () => {
     try {
       const data = await db.fetchAll();
-      setObrasList(data.obras);
       setPerfisList(data.perfis);
       setUsuariosList(data.usuarios);
       setRacList(data.racs);
@@ -126,11 +131,6 @@ export default function App() {
   };
 
   // Cadastros da Manutenção: atualiza a tela na hora e grava no banco
-  const saveObrasList = (newList: Obra[]) => {
-    const prev = obrasList;
-    setObrasList(newList);
-    db.syncObras(prev, newList).catch(e => { reportError(e); reloadAll(); });
-  };
 
   const savePerfisList = (newList: Perfil[]) => {
     const prev = perfisList;
@@ -151,22 +151,25 @@ export default function App() {
 
   // Add or edit a RAC
   const handleSaveRac = (savedRac: RAC) => {
-    const exists = racList.some(r => r.id === savedRac.id);
+    // Rascunho de "Nova RAC" está na lista, mas ainda não existe no banco: é criação, não edição
+    const isNewRac = savedRac.id === newRacId;
+    const inList = racList.some(r => r.id === savedRac.id);
+    const exists = inList && !isNewRac;
     
     if (exists) {
       if (userProfile && !userProfile.canEditRac) {
-        alert('Acesso Negado: Seu perfil atual não possui permissão para editar registros de RAC.');
+        avisar('Seu perfil não tem permissão para editar registros de RAC.', { tipo: 'atencao', titulo: 'Acesso negado' });
         return;
       }
     } else {
       if (userProfile && !userProfile.canCreateRac) {
-        alert('Acesso Negado: Seu perfil atual não possui permissão para criar novos registros de RAC.');
+        avisar('Seu perfil não tem permissão para criar registros de RAC.', { tipo: 'atencao', titulo: 'Acesso negado' });
         return;
       }
     }
 
     let updated: RAC[];
-    if (exists) {
+    if (inList) {
       updated = racList.map(r => r.id === savedRac.id ? savedRac : r);
     } else {
       updated = [savedRac, ...racList];
@@ -174,64 +177,45 @@ export default function App() {
     
     saveRacList(updated);
     setSelectedRacId(savedRac.id); // View the saved document directly in preview mode!
-    db.saveRac(savedRac).catch(e => { reportError(e); reloadAll(); });
-
-    // Email dispatch trigger: automatically dispatches email upon RAC save to responsible user's corporate email + SGI team
-    try {
-      const emailCfg = getStoredEmailConfig();
-      if ((!exists && emailCfg.sendOnCreate) || (exists && emailCfg.sendOnUpdate)) {
-        // Resolve responsible user and their corporate email
-        const respName = savedRac.immediateResponsible?.trim() || '';
-        const matchedUser = usuariosList.find(u => 
-          u.name.toLowerCase() === respName.toLowerCase() ||
-          u.username.toLowerCase() === respName.toLowerCase() ||
-          (respName.length >= 3 && u.name.toLowerCase().includes(respName.toLowerCase()))
-        );
-
-        const primaryEmail = matchedUser?.email || (matchedUser ? `${matchedUser.username}@aclf.com.br` : (respName.includes('@') ? respName : null));
-
-        // Find any action plan item responsibles
-        const actionPlanEmails = savedRac.actionPlan
-          .map(item => {
-            const rName = item.responsible?.trim().toLowerCase();
-            const u = usuariosList.find(usr => usr.name.toLowerCase() === rName || usr.username.toLowerCase() === rName);
-            return u?.email || (u ? `${u.username}@aclf.com.br` : null);
-          })
-          .filter(Boolean) as string[];
-
-        // Aggregate recipient list: responsible corporate email first, then action plan responsibles, then default recipients
-        const allRecipients: string[] = [];
-        if (primaryEmail) allRecipients.push(primaryEmail);
-        actionPlanEmails.forEach(em => {
-          if (!allRecipients.includes(em)) allRecipients.push(em);
-        });
-        if (emailCfg.defaultRecipients) {
-          emailCfg.defaultRecipients.split(',').map(s => s.trim()).filter(Boolean).forEach(em => {
-            if (!allRecipients.includes(em)) allRecipients.push(em);
-          });
+    if (isNewRac) setNewRacId(null);
+    setRacImportPendentes(null);
+    db.saveRac(savedRac)
+      .then(() => {
+        // RAC importada (documento antigo): grava sem avisar ninguém
+        if (!exists && savedRac.importado) {
+          mostrarEmailToast({ ok: true, titulo: 'RAC importada', detalhe: `RAC ${savedRac.controlCode} registrada sem aviso por e-mail` });
+          return;
         }
+        // RAC nova: avisa a equipe de SGI por e-mail e mostra o resultado
+        if (!exists)
+          db.notificarPorEmail('rac_aberta', savedRac.id).then(({ ok, enviados }) =>
+            mostrarEmailToast(
+              ok
+                ? {
+                    ok,
+                    titulo: 'Equipe de SGI avisada por e-mail',
+                    detalhe: `RAC ${savedRac.controlCode} • ${enviados} ${enviados === 1 ? 'destinatário' : 'destinatários'}`
+                  }
+                : { ok, titulo: 'A RAC foi salva, mas o aviso por e-mail não saiu', detalhe: 'Avise a equipe de SGI sobre esta RAC.' }
+            )
+          );
+      })
+      .catch(e => { reportError(e); reloadAll(); });
+  };
 
-        const recipientsDisplay = allRecipients.length > 0 ? allRecipients.join(', ') : (emailCfg.defaultRecipients || 'Equipe SGI');
-
-        setEmailToast({
-          racCode: savedRac.controlCode,
-          obra: savedRac.obraName || (obrasList.find(o => o.id === savedRac.obraId)?.name || 'ACLF Empreendimentos'),
-          responsibleName: matchedUser?.name || (respName || undefined),
-          responsibleEmail: primaryEmail || undefined,
-          recipients: recipientsDisplay,
-          smtp: `${emailCfg.smtpHost}:${emailCfg.smtpPort}`
-        });
-        setTimeout(() => setEmailToast(null), 7500);
-      }
-    } catch (e) {
-      console.error('Error triggering email dispatch on RAC save:', e);
-    }
+  // Muda o status de uma ação do plano (tela Planos de Ação)
+  const handleRacAcaoStatus = async (racId: string, acaoId: string, status: RAC['actionPlan'][number]['status']) => {
+    const nova = await db.alterarRac(racId, atual => ({
+      ...atual,
+      actionPlan: atual.actionPlan.map(a => (a.id === acaoId ? { ...a, status } : a))
+    }));
+    setRacList(list => list.map(r => (r.id === racId ? nova : r)));
   };
 
   // Delete an existing RAC
   const handleDeleteRac = (racId: string) => {
     if (userProfile && !userProfile.canDeleteRac) {
-      alert('Acesso Negado: Seu perfil atual não possui permissão para excluir registros de RAC.');
+      avisar('Seu perfil não tem permissão para excluir registros de RAC.', { tipo: 'atencao', titulo: 'Acesso negado' });
       return;
     }
 
@@ -244,25 +228,23 @@ export default function App() {
   };
 
   // Create an empty template RAC
-  const handleCreateNewRac = () => {
+  const handleCreateNewRac = (importacao?: ImportacaoRac) => {
     if (userProfile && !userProfile.canCreateRac) {
-      alert('Acesso Negado: Seu perfil atual não possui permissão para criar novos registros de RAC.');
+      avisar('Seu perfil não tem permissão para criar registros de RAC.', { tipo: 'atencao', titulo: 'Acesso negado' });
       return;
     }
 
-    const year = new Date().getFullYear();
-    const uniqueNum = Math.floor(Math.random() * 900) + 100;
-    
     const newEmptyRac: RAC = {
       id: `rac-${Date.now()}`,
-      controlCode: `${uniqueNum}/${year}`,
+      controlCode: '', // o formulário preenche com o próximo nº do setor
+
       formIdentification: 'FORM.07',
       version: '06',
       emissionDate: '2025-01-02',
       createdAt: new Date().toISOString().split('T')[0],
       openedBy: currentUser?.name || '',
-      obraId: currentUser?.obraId === 'all' ? (obrasList[0]?.id || 'obra-bb') : (currentUser?.obraId || 'obra-bb'),
-      sector: 'SGI',
+      // Sem obra: a RAC é identificada pelo setor (começa com o setor de quem abre)
+      sector: currentUser?.setor && SECTORS.includes(currentUser.setor) ? currentUser.setor : 'SGI',
       location: '',
       classification: 'Inicial',
       origin: 'Processo',
@@ -289,7 +271,18 @@ export default function App() {
       verificationDate: ''
     };
 
-    // We do not save to list yet; selecting a null/new RAC in edit mode enables saving
+    // Documento importado: os campos lidos substituem os vazios (os não lidos ficam como estão)
+    if (importacao) {
+      for (const [k, v] of Object.entries(importacao.dados)) {
+        if (v === '' || v === undefined || (Array.isArray(v) && v.length === 0)) continue;
+        (newEmptyRac as unknown as Record<string, unknown>)[k] = v;
+      }
+      newEmptyRac.importado = true;
+    }
+    setRacImportPendentes(importacao ? importacao.pendentes : null);
+
+    // Ainda não vai para o banco: só quando a pessoa clicar em salvar
+    setNewRacId(newEmptyRac.id);
     setSelectedRacId(newEmptyRac.id);
     
     // Quick state update so the form can load it
@@ -301,10 +294,10 @@ export default function App() {
 
 
   const userProfile = perfisList.find(p => p.id === currentUser?.perfilId);
-  const userObra = obrasList.find(o => o.id === currentUser?.obraId);
-  const currentUserObraName = currentUser?.obraId === 'all' ? 'Todas as Obras (SGI)' : (userObra?.name || 'Geral SGI');
-
-  const visibleRacs = (userProfile?.canViewAllObras ? racList : racList.filter(r => r.obraId === currentUser?.obraId)).map(normalizeRacSector);
+  // Administrador SGI (perfis antigos sem o flag: o perfil SGI padrão)
+  const isSgiAdmin = userProfile?.isSgiAdmin ?? userProfile?.id === 'perfil-sgi';
+  // RACs não são mais separadas por obra: todos os usuários ativos veem todas
+  const visibleRacs = racList.map(normalizeRacSector);
 
   const handleLogout = () => {
     db.signOut();
@@ -317,7 +310,7 @@ export default function App() {
   if (authLoading) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-slate-50 text-sm text-slate-500 gap-3">
-        <span className="w-5 h-5 rounded-full border-2 border-[#1b4324]/20 border-t-[#1b4324] animate-spin" />
+        <span className="w-5 h-5 rounded-full border-2 border-[color:var(--brand-fg)]/20 border-t-[color:var(--brand-fg)] animate-spin" />
         Carregando...
       </div>
     );
@@ -367,7 +360,9 @@ export default function App() {
           setActiveTab('portal');
           setSgiNav({ target, nonce: Date.now() });
         }}
-        onNewRac={handleCreateNewRac}
+        onNewRac={() => handleCreateNewRac()}
+        tema={tema}
+        onAlternarTema={alternarTema}
         currentUser={currentUser}
         profileName={userProfile?.name || 'Leitor'}
         hasMaintenanceAccess={userProfile?.canAccessMaintenance ?? false}
@@ -379,49 +374,39 @@ export default function App() {
       <div className="flex-1 min-w-0 flex flex-col">
       {/* Main Layout Area */}
       <main className="flex-grow">
-        {/* Quality welcome helper alert widget */}
-        {showWelcomeBanner && !selectedRacId && (
-          <div className="bg-[#1b4324] border-b border-emerald-900 text-white py-3.5 px-4 relative overflow-hidden print:hidden" id="welcome-alert">
-            <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 relative flex items-center justify-between flex-wrap gap-2 text-xs">
-              <div className="flex items-center space-x-2.5">
-                <Sparkles className="h-4 w-4.5 text-slate-350 animate-pulse shrink-0" />
-                <p className="font-semibold text-emerald-100">
-                  <span className="text-white font-bold">Gestor RAC - SGI ACLF:</span> Sistema de Controle de Não Conformidades. Perfil atual: <strong className="text-white uppercase font-sans">({userProfile?.name})</strong> - Escopo de acesso restrito a <strong className="text-white underline">{currentUserObraName}</strong>.
-                </p>
-              </div>
-              <div className="flex items-center space-x-3">
-                <button 
-                  onClick={() => setShowWelcomeBanner(false)}
-                  className="text-emerald-350 hover:text-white p-1 rounded-full hover:bg-[#15341c]"
-                >
-                  <X className="h-4 w-4" />
-                </button>
-              </div>
-            </div>
-          </div>
-        )}
 
         {/* View Router logic */}
         {selectedRacId ? (
           /* View individual detailed form */
+          <React.Fragment key={selectedRacId}>
           <RACForm 
             rac={activeRac}
             onSave={handleSaveRac}
-            onCancel={() => setSelectedRacId(null)}
-            obras={obrasList}
+            isNew={selectedRacId === newRacId}
+            importacaoPendentes={selectedRacId === newRacId ? racImportPendentes : null}
+            onCancel={() => {
+              // Cancelar uma Nova RAC descarta o rascunho
+              if (selectedRacId && selectedRacId === newRacId) {
+                setRacList(list => list.filter(r => r.id !== newRacId));
+                setNewRacId(null);
+                setRacImportPendentes(null);
+              }
+              setSelectedRacId(null);
+            }}
             currentUser={currentUser}
             userProfile={userProfile}
             usuarios={usuariosList}
           />
+          </React.Fragment>
         ) : activeTab === 'portal' ? (
           <SgiHub
             greeting={greeting} 
             currentUser={currentUser}
             userProfile={userProfile}
-            obras={obrasList}
             racList={racList.map(normalizeRacSector)}
             onSelectTab={(tab) => setActiveTab(tab)}
-            onNewRac={handleCreateNewRac}
+            onNewRac={() => handleCreateNewRac()}
+            onImportarRac={r => handleCreateNewRac(r)}
             navRequest={sgiNav}
             onNavConsumed={() => setSgiNav(null)}
             onViewChange={setSgiView}
@@ -431,10 +416,11 @@ export default function App() {
           <Dashboard 
             racList={visibleRacs}
             onSelectRac={(id) => setSelectedRacId(id)}
-            onOpenNewRac={handleCreateNewRac}
-            obras={obrasList}
+            onOpenNewRac={() => handleCreateNewRac()}
             canCreateRac={userProfile?.canCreateRac ?? false}
             onBackToPortal={() => setActiveTab('portal')}
+            podeVerTodosSetores={isSgiAdmin}
+            setorDoUsuario={currentUser.setor || ''}
           />
         ) : activeTab === 'list' ? (
           /* Digitalized searchable archives */
@@ -442,17 +428,24 @@ export default function App() {
             racList={visibleRacs}
             onSelectRac={(id) => setSelectedRacId(id)}
             onDeleteRac={handleDeleteRac}
-            onNewRac={handleCreateNewRac}
-            obras={obrasList}
+            onNewRac={() => handleCreateNewRac()}
             canCreateRac={userProfile?.canCreateRac ?? false}
             canDeleteRac={userProfile?.canDeleteRac ?? false}
             onBackToPortal={() => setActiveTab('portal')}
+          />
+        ) : activeTab === 'planos' ? (
+          <ActionPlans
+            currentUser={currentUser}
+            userProfile={userProfile}
+            racList={visibleRacs}
+            onSelectRac={(id) => setSelectedRacId(id)}
+            onRacAcaoStatus={handleRacAcaoStatus}
+            onBack={() => setActiveTab('portal')}
           />
         ) : activeTab === 'settings' ? (
           <UserSettings
             currentUser={currentUser}
             profileName={userProfile?.name || 'Leitor'}
-            obraName={currentUserObraName}
             onBack={() => setActiveTab('portal')}
             onSaveProfile={async dados => {
               await db.updateMyProfile(dados);
@@ -465,10 +458,8 @@ export default function App() {
             onSendPasswordReset={() => db.sendPasswordReset(currentUser.email || '')}
           />
         ) : activeTab === 'maintenance' && userProfile?.canAccessMaintenance ? (
-          /* Maintenance Control Panel (Obras, Users, Profiles) */
-          <Maintenance 
-            obras={obrasList}
-            setObras={saveObrasList}
+          /* Manutenção: usuários, perfis e e-mail */
+          <Maintenance
             usuarios={usuariosList}
             setUsuarios={saveUsuariosList}
             perfis={perfisList}
@@ -489,7 +480,7 @@ export default function App() {
         <div className="max-w-7xl mx-auto px-4 space-y-2">
           <div className="flex justify-center items-center space-x-1.5 font-medium text-slate-600">
             <ShieldCheck className="h-4 w-4 text-emerald-600" />
-            <span>Sistema de Gestão Integrada (SGI) • ACLF Empreendimentos</span>
+            <span>Sistema de Gestão Integrado (SGI) • ACLF Empreendimentos</span>
           </div>
           <p className="text-[11px] text-slate-400">
             Cópia digital autorizada por SGI - Controle Geral de Qualidade • Versão do Formulário FORM.07 - Versão 06 (02/01/2025)
@@ -497,54 +488,32 @@ export default function App() {
         </div>
       </footer>
       </div>
-      {/* Real-time Email Dispatch Notification Toast */}
+      {/* Resultado do aviso por e-mail */}
       {emailToast && (
-        <div className="fixed bottom-6 right-6 z-50 max-w-md bg-white border-2 border-[#1b4324] rounded-xl shadow-2xl p-4 flex items-start space-x-3 animate-slideUp">
-          <div className="p-2.5 bg-emerald-100 rounded-xl text-[#1b4324] shrink-0 mt-0.5">
-            <Mail className="h-5 w-5" />
+        <div
+          role="status"
+          aria-live="polite"
+          className="fixed bottom-5 right-5 left-5 sm:left-auto z-50 sm:w-[360px] bg-white border border-slate-200 rounded-xl shadow-lg px-4 py-3 flex items-center gap-3 animate-slideUp"
+        >
+          <span
+            className={`h-9 w-9 rounded-lg flex items-center justify-center shrink-0 ${
+              emailToast.ok ? 'bg-emerald-50 text-[color:var(--brand-fg)]' : 'bg-amber-50 text-amber-600'
+            }`}
+          >
+            {emailToast.ok ? <MailCheck className="h-[18px] w-[18px]" /> : <MailWarning className="h-[18px] w-[18px]" />}
+          </span>
+          <div className="min-w-0 flex-1">
+            <p className="text-sm font-semibold text-slate-900 leading-tight">{emailToast.titulo}</p>
+            <p className="text-xs text-slate-500 mt-0.5 truncate">{emailToast.detalhe}</p>
           </div>
-          <div className="flex-1 text-xs">
-            <div className="flex items-center justify-between">
-              <span className="font-extrabold text-[#1b4324] uppercase tracking-wider text-[11px] flex items-center space-x-1.5">
-                <span>E-mail Corporativo Disparado</span>
-                <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
-              </span>
-              <button 
-                onClick={() => setEmailToast(null)}
-                className="text-slate-400 hover:text-slate-600 p-0.5 cursor-pointer"
-              >
-                <X className="h-3.5 w-3.5" />
-              </button>
-            </div>
-            
-            <p className="text-slate-900 font-bold mt-1 text-xs">
-              RAC Nº {emailToast.racCode} • {emailToast.obra}
-            </p>
-
-            {emailToast.responsibleName && (
-              <div className="mt-1.5 bg-emerald-50 border border-emerald-200/80 rounded-md p-2 text-[11px]">
-                <span className="text-slate-500 text-[10px] uppercase font-bold block">Responsável Notificado:</span>
-                <span className="font-bold text-[#1b4324]">
-                  {emailToast.responsibleName}
-                </span>
-                {emailToast.responsibleEmail && (
-                  <span className="font-mono text-emerald-800 ml-1.5 font-bold">
-                    &lt;{emailToast.responsibleEmail}&gt;
-                  </span>
-                )}
-              </div>
-            )}
-
-            <p className="text-slate-500 text-[11px] mt-1.5 leading-snug">
-              Destinatários: <span className="font-mono text-slate-700 text-[10px] break-all">{emailToast.recipients}</span>
-            </p>
-            <div className="flex items-center justify-between mt-2 pt-1.5 border-t border-slate-100">
-              <span className="text-[10px] text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded font-mono border border-emerald-200 font-semibold">
-                ✓ SMTP: {emailToast.smtp} (250 OK)
-              </span>
-              <span className="text-[10px] text-slate-400 italic">Disparo no salvamento</span>
-            </div>
-          </div>
+          <button
+            type="button"
+            onClick={() => setEmailToast(null)}
+            className="p-1 rounded-md text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer shrink-0"
+            aria-label="Fechar aviso"
+          >
+            <X className="h-4 w-4" />
+          </button>
         </div>
       )}
     </div>

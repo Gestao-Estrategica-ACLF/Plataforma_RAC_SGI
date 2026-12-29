@@ -9,7 +9,7 @@ interface NewPasswordProps {
 }
 
 const inputClass =
-  'block w-full pl-11 pr-11 py-3 bg-slate-50 focus:bg-white border border-slate-200 rounded-xl text-base text-slate-800 placeholder-slate-400 font-semibold focus:outline-none focus:ring-2 focus:ring-[#1b4324]/10 focus:border-[#1b4324] transition-all';
+  'block w-full pl-11 pr-11 py-3 bg-slate-50 focus:bg-white border border-slate-200 rounded-xl text-base text-slate-800 placeholder-slate-400 font-semibold focus:outline-none focus:ring-2 focus:ring-[color:var(--brand-fg)]/10 focus:border-[color:var(--brand-fg)] transition-all';
 
 /** Tela aberta pelo link do e-mail "Esqueci minha senha" */
 export default function NewPassword({ onSubmit, onFinish }: NewPasswordProps) {
@@ -37,7 +37,7 @@ export default function NewPassword({ onSubmit, onFinish }: NewPasswordProps) {
   };
 
   const btn =
-    'cursor-pointer w-full bg-[#1b4324] hover:bg-[#15341c] disabled:opacity-60 disabled:cursor-wait text-white py-3.5 rounded-xl text-sm font-black uppercase tracking-widest transition-all shadow-md shadow-[#1b4324]/20';
+    'cursor-pointer w-full bg-[color:var(--brand)] hover:bg-[color:var(--brand-hover)] disabled:opacity-60 disabled:cursor-wait text-white py-3.5 rounded-xl text-sm font-black uppercase tracking-widest transition-all shadow-md shadow-[color:var(--brand)]/20';
 
   return (
     <div className="min-h-screen bg-slate-50 flex items-center justify-center p-4 font-sans antialiased">

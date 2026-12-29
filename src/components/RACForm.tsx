@@ -5,7 +5,7 @@
 
 import React, { useState, useRef } from 'react';
 import { motion } from 'motion/react';
-import { RAC, ActionPlanItem, WhyAnalysis, Obra, Usuario, Perfil } from '../types';
+import { RAC, ActionPlanItem, WhyAnalysis, Usuario, Perfil } from '../types';
 import logoImg from '../../img/logo_aclf_horizontal_cor.png';
 import { 
   ArrowLeft, 
@@ -26,33 +26,39 @@ import {
   Send,
   X
 } from 'lucide-react';
-import { SECTORS, ORIGINS, CLASSIFICATIONS, COMPLAINT_CONTACTS, PROCESS_LIST } from '../data/mockData';
+import { SECTORS, ORIGINS, CLASSIFICATIONS, COMPLAINT_CONTACTS, PROCESS_LIST, ORIGEM_RECLAMACAO } from '../data/mockData';
 import { getStoredEmailConfig } from '../data/emailConfig';
 import { BackButton } from './PageHeader';
+import * as db from '../lib/db';
+import { emailDaAcaoOk, emailValido } from '../lib/emailValido';
+import { avisar } from '../lib/dialogo';
 
 interface RACFormProps {
   rac: RAC | null; // null if creating a new one
   onSave: (savedRac: RAC) => void;
   onCancel: () => void;
-  obras: Obra[];
   currentUser: Usuario;
   userProfile?: Perfil;
   usuarios?: Usuario[];
+  /** RAC recém-criada pelo botão "Nova RAC" (ainda não salva): abre direto para preencher */
+  isNew?: boolean;
+  /** RAC aberta de um documento importado: campos que não foram lidos (null quando não é importação) */
+  importacaoPendentes?: string[] | null;
 }
 
-export default function RACForm({ rac, onSave, onCancel, obras, currentUser, userProfile, usuarios = [] }: RACFormProps) {
-  const isEditingInitial = !rac;
+
+export default function RACForm({ rac, onSave, onCancel, currentUser, userProfile, usuarios = [], isNew = false, importacaoPendentes = null }: RACFormProps) {
+  const isEditingInitial = !rac || isNew;
   const [isEditing, setIsEditing] = useState(isEditingInitial);
 
   // Core fields
   const [controlCode, setControlCode] = useState(rac?.controlCode || '');
   const [openedBy, setOpenedBy] = useState(rac?.openedBy || currentUser.name || '');
-  const [obraId, setObraId] = useState(rac?.obraId || (currentUser.obraId === 'all' ? (obras[0]?.id || '') : currentUser.obraId));
   const [createdAt, setCreatedAt] = useState(rac?.createdAt || new Date().toISOString().split('T')[0]);
   const [sector, setSector] = useState(rac?.sector || 'SGI');
   const [location, setLocation] = useState(rac?.location || '');
-  const [classification, setClassification] = useState<'Inicial' | 'Recorrente' | 'Reclamação de Cliente'>(rac?.classification || 'Inicial');
-  const [origin, setOrigin] = useState<'Processo' | 'Auditoria Interna' | 'Auditoria Externa' | 'Reclamação' | 'Outros'>(rac?.origin || 'Processo');
+  const [classification, setClassification] = useState<string>(rac?.classification || 'Inicial');
+  const [origin, setOrigin] = useState<string>(rac?.origin || 'Processo');
   const [originOtherDetails, setOriginOtherDetails] = useState(rac?.originOtherDetails || '');
   const [customerComplaintContactForm, setCustomerComplaintContactForm] = useState(rac?.customerComplaintContactForm || '');
   const [problemDescription, setProblemDescription] = useState(rac?.problemDescription || '');
@@ -63,6 +69,12 @@ export default function RACForm({ rac, onSave, onCancel, obras, currentUser, use
   const [immediateDeadline, setImmediateDeadline] = useState(rac?.immediateDeadline || '');
 
   // Matched Corporate User & Corporate Email for Responsible
+  const emailDoUsuario = (nome: string) => {
+    const n = nome.trim().toLowerCase();
+    const u = n ? usuarios.find(x => x.name.toLowerCase() === n || x.username.toLowerCase() === n) : undefined;
+    return u ? u.email || `${u.username}@aclf.com.br` : '';
+  };
+
   const matchedResponsibleUser = usuarios.find(u => 
     u.name.toLowerCase() === immediateResponsible.trim().toLowerCase() ||
     u.username.toLowerCase() === immediateResponsible.trim().toLowerCase() ||
@@ -106,6 +118,7 @@ export default function RACForm({ rac, onSave, onCancel, obras, currentUser, use
   // For adding new Action Plan item
   const [newActionItem, setNewActionItem] = useState('');
   const [newActionResp, setNewActionResp] = useState('');
+  const [newActionEmail, setNewActionEmail] = useState('');
   const [newActionDeadline, setNewActionDeadline] = useState('');
 
   // Email Notification Modal State
@@ -113,14 +126,24 @@ export default function RACForm({ rac, onSave, onCancel, obras, currentUser, use
   const [isSendingEmail, setIsSendingEmail] = useState(false);
   const [emailSentResult, setEmailSentResult] = useState<string | null>(null);
 
-  // Auto Code Assignment if missing
+  // Nº de controle automático (RAC nova, exceto importada): sequência do ano dentro do setor.
+  // Acompanha mudanças de setor/data enquanto o campo estiver com o nº sugerido.
+  const numeroAutomatico = (isNew || !rac) && !rac?.importado;
+  const codigoSugerido = useRef<string | null>(null);
+  const [calculandoCodigo, setCalculandoCodigo] = useState(false);
   React.useEffect(() => {
-    if (!controlCode) {
-      const year = new Date().getFullYear();
-      const num = Math.floor(Math.random() * 900) + 100; // random 3 digits for demo
-      setControlCode(`${num}/${year}`);
-    }
-  }, [controlCode]);
+    if (!numeroAutomatico) return;
+    let ativo = true;
+    setCalculandoCodigo(true);
+    db.proximoNumeroControle('rac', { ano: db.anoDe(createdAt), setor: sector, ignorarId: rac?.id }).then(codigo => {
+      if (!ativo) return;
+      setCalculandoCodigo(false);
+      if (!codigo) return;
+      setControlCode(atual => (!atual || atual === codigoSugerido.current ? codigo : atual));
+      codigoSugerido.current = codigo;
+    });
+    return () => { ativo = false; };
+  }, [numeroAutomatico, sector, createdAt]);
 
   // Handle image upload simulating upload or storage
   const handleImageUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -168,14 +191,19 @@ export default function RACForm({ rac, onSave, onCancel, obras, currentUser, use
 
   // Action plan list edits
   const addActionPlanItem = () => {
-    if (!newActionItem || !newActionResp || !newActionDeadline) {
-      alert('Por favor, preencha a Ação, o Responsável e o Prazo da tratativa.');
+    if (!newActionItem || !newActionResp || !newActionEmail.trim() || !newActionDeadline) {
+      avisar('Preencha a ação, o responsável, o e-mail do responsável e o prazo antes de adicionar ao plano.', { tipo: 'atencao', titulo: 'Faltam dados' });
+      return;
+    }
+    if (!emailValido(newActionEmail)) {
+      avisar('Confira o e-mail do responsável. Ele deve estar no formato nome@empresa.com.br.', { tipo: 'atencao', titulo: 'E-mail inválido' });
       return;
     }
     const newItem: ActionPlanItem = {
       id: `ap-${Date.now()}-${Math.random().toString(36).substr(2, 4)}`,
       action: newActionItem,
       responsible: newActionResp,
+      responsibleEmail: newActionEmail.trim().toLowerCase(),
       deadline: newActionDeadline,
       status: 'Pendente',
       evidence: ''
@@ -183,6 +211,7 @@ export default function RACForm({ rac, onSave, onCancel, obras, currentUser, use
     setActionPlan([...actionPlan, newItem]);
     setNewActionItem('');
     setNewActionResp('');
+    setNewActionEmail('');
     setNewActionDeadline('');
   };
 
@@ -190,7 +219,7 @@ export default function RACForm({ rac, onSave, onCancel, obras, currentUser, use
     setActionPlan(actionPlan.filter(item => item.id !== id));
   };
 
-  const updateActionStatus = (id: string, status: 'Pendente' | 'Em Andamento' | 'Concluída') => {
+  const updateActionStatus = (id: string, status: ActionPlanItem['status']) => {
     setActionPlan(actionPlan.map(item => item.id === id ? { ...item, status } : item));
   };
 
@@ -208,23 +237,43 @@ export default function RACForm({ rac, onSave, onCancel, obras, currentUser, use
   };
 
   // Save submit
-  const handleFormSubmit = (e: React.FormEvent) => {
+  const handleFormSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    
+
     if (!problemDescription.trim()) {
-      alert('Descrição do problema é obrigatória.');
+      avisar('A descrição do problema é obrigatória.', { tipo: 'atencao', titulo: 'Faltam dados' });
+      return;
+    }
+
+    const semEmail = actionPlan.filter(a => !emailDaAcaoOk(a.responsibleEmail, a.status));
+    if (semEmail.length) {
+      avisar(
+        `Informe um e-mail válido do responsável nestas ações do plano:\n\n${semEmail.map(a => `• ${a.action || 'Ação sem descrição'}`).join('\n')}`,
+        { tipo: 'atencao', titulo: 'Falta o e-mail do responsável' }
+      );
+      return;
+    }
+
+    // Confere o nº na hora de salvar: alguém do mesmo setor pode ter salvo uma RAC enquanto este formulário estava aberto
+    let codigoFinal = controlCode.trim();
+    if (numeroAutomatico && (!codigoFinal || codigoFinal === codigoSugerido.current)) {
+      const atual = await db.proximoNumeroControle('rac', { ano: db.anoDe(createdAt), setor: sector, ignorarId: rac?.id });
+      if (atual) codigoFinal = atual;
+    }
+    if (!codigoFinal) {
+      avisar('Informe o código de controle da RAC.', { tipo: 'atencao', titulo: 'Faltam dados' });
       return;
     }
 
     const savedRac: RAC = {
       id: rac?.id || `rac-${Date.now()}`,
-      controlCode: controlCode || '001/2026',
+      controlCode: codigoFinal,
       formIdentification: rac?.formIdentification || 'FORM.07',
       version: rac?.version || '06',
       emissionDate: rac?.emissionDate || '2025-01-02',
       createdAt,
       openedBy: openedBy || 'Gestor SGI',
-      obraId,
+      ...(rac?.obraId ? { obraId: rac.obraId } : {}), // legado: RACs antigas mantêm a obra gravada
       sector,
       location,
       classification,
@@ -237,7 +286,7 @@ export default function RACForm({ rac, onSave, onCancel, obras, currentUser, use
       immediateDeadline,
       illustrationUrl,
       causesAnalysis: causesAnalysis.filter(c => c.cause.trim() !== ''),
-      actionPlan,
+      actionPlan: actionPlan.map(a => ({ ...a, responsibleEmail: (a.responsibleEmail || '').trim().toLowerCase() })),
       hasOtherProcessImpacts,
       impactedProcesses,
       impactDescription,
@@ -250,7 +299,8 @@ export default function RACForm({ rac, onSave, onCancel, obras, currentUser, use
       efficacyEvidence,
       verifierName,
       verifierRole,
-      verificationDate
+      verificationDate,
+      importado: rac?.importado
     };
 
     onSave(savedRac);
@@ -323,13 +373,13 @@ export default function RACForm({ rac, onSave, onCancel, obras, currentUser, use
       {/* Upper toolbar */}
       <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 print:hidden" id="form-toolbar">
         <div className="flex items-center gap-3 min-w-0">
-          <div className="w-11 h-11 flex items-center justify-center bg-[#1b4324]/[0.07] rounded-xl shrink-0">
+          <div className="w-11 h-11 flex items-center justify-center bg-[color:var(--brand)]/[0.07] rounded-xl shrink-0">
             <AlertTriangle className="h-5 w-5 text-amber-600" />
           </div>
           <div className="min-w-0">
             <span className="text-xs font-semibold text-slate-400">Registros (RAC)</span>
             <h1 className="text-2xl font-extrabold text-slate-900 tracking-tight leading-tight">
-              {rac ? `RAC ${rac.controlCode}` : 'Nova RAC'}
+              {rac && !isNew ? `RAC ${rac.controlCode}` : controlCode ? `Nova RAC ${controlCode}` : 'Nova RAC'}
             </h1>
           </div>
         </div>
@@ -360,7 +410,7 @@ export default function RACForm({ rac, onSave, onCancel, obras, currentUser, use
                   setEmailSentResult(null);
                   setShowEmailModal(true);
                 }}
-                className="bg-[#1b4324] hover:bg-[#15341c] active:bg-[#0d2112] text-white px-4 py-2 rounded-lg text-sm font-semibold shadow-sm transition-colors flex items-center space-x-1.5 cursor-pointer"
+                className="bg-[color:var(--brand)] hover:bg-[color:var(--brand-hover)] active:bg-[color:var(--brand-darker)] text-white px-4 py-2 rounded-lg text-sm font-semibold shadow-sm transition-colors flex items-center space-x-1.5 cursor-pointer"
                 title="Disparar ou visualizar notificação por e-mail deste RAC"
               >
                 <Mail className="h-4 w-4" />
@@ -385,7 +435,7 @@ export default function RACForm({ rac, onSave, onCancel, obras, currentUser, use
               <button
                 id="btn-save-rac"
                 onClick={handleFormSubmit}
-                className="bg-[#1b4324] hover:bg-[#15341c] text-white px-4 py-2 rounded text-xs font-bold uppercase tracking-wider transition-colors flex items-center space-x-1.5 cursor-pointer"
+                className="bg-[color:var(--brand)] hover:bg-[color:var(--brand-hover)] text-white px-4 py-2 rounded text-xs font-bold uppercase tracking-wider transition-colors flex items-center space-x-1.5 cursor-pointer"
               >
                 <Save className="h-4 w-4" />
                 <span>Salvar Alterações</span>
@@ -399,6 +449,15 @@ export default function RACForm({ rac, onSave, onCancel, obras, currentUser, use
       {/* RENDER FORM EDITOR MODE */}
       {isEditing ? (
         <form onSubmit={handleFormSubmit} className="space-y-6 print:hidden" id="form-editor">
+          {importacaoPendentes && (
+            <div className="bg-amber-50 ring-1 ring-amber-200 text-amber-900 rounded-xl px-4 py-3 text-sm space-y-1.5">
+              <strong>Documento importado: confira os campos antes de salvar.</strong>
+              {importacaoPendentes.length > 0 && (
+                <p className="text-xs">Não foi possível ler: {importacaoPendentes.join(' • ')}.</p>
+              )}
+              <p className="text-xs">Ao salvar, a RAC é registrada sem aviso por e-mail. Cancelar descarta a importação.</p>
+            </div>
+          )}
           {/* General info Card */}
           <div className="bg-white border border-slate-200 shadow-xs rounded-xl p-6 space-y-4">
             <h3 className="text-base font-bold text-slate-900 border-b border-slate-100 pb-2">
@@ -412,9 +471,12 @@ export default function RACForm({ rac, onSave, onCancel, obras, currentUser, use
                   type="text" 
                   value={controlCode}
                   onChange={(e) => setControlCode(e.target.value)}
-                  placeholder="Ex: 001/2026"
+                  placeholder={calculandoCodigo ? 'Calculando...' : 'Ex: FIN_01_2026'}
                   className="w-full text-sm border border-slate-200 rounded-lg p-2 bg-slate-50/50 font-mono font-bold"
                 />
+                {numeroAutomatico && (
+                  <span className="text-[11px] text-slate-400 block mt-1">Automático: sequência do ano no setor {sector}</span>
+                )}
               </div>
 
               <div>
@@ -439,11 +501,15 @@ export default function RACForm({ rac, onSave, onCancel, obras, currentUser, use
 
               <div>
                 <label className="text-xs font-bold text-slate-500 uppercase tracking-widest block mb-1">Data de Abertura</label>
-                <input 
-                  type="date" 
+                {/* A data de abertura é a do registro e não pode ser alterada.
+                    Exceção: documento antigo importado, que traz a data original. */}
+                <input
+                  type="date"
                   value={createdAt}
                   onChange={(e) => setCreatedAt(e.target.value)}
-                  className="w-full text-sm border border-slate-200 rounded-lg p-2"
+                  disabled={!rac?.importado}
+                  title={rac?.importado ? undefined : 'A data de abertura é registrada automaticamente e não pode ser alterada'}
+                  className="w-full text-sm border border-slate-200 rounded-lg p-2 disabled:bg-slate-100/80 disabled:text-slate-500 disabled:cursor-not-allowed"
                 />
               </div>
 
@@ -468,23 +534,6 @@ export default function RACForm({ rac, onSave, onCancel, obras, currentUser, use
                 >
                   {SECTORS.map(sec => <option key={sec} value={sec}>{sec}</option>)}
                 </select>
-              </div>
-
-              <div>
-                <label className="text-xs font-bold text-slate-500 uppercase tracking-widest block mb-1">Obra (Filial)</label>
-                <select
-                  value={obraId}
-                  onChange={(e) => setObraId(e.target.value)}
-                  disabled={currentUser.obraId !== 'all'}
-                  className="w-full text-sm border border-slate-200 rounded-lg p-2 bg-white disabled:bg-slate-50 font-bold text-slate-900 disabled:text-slate-500"
-                >
-                  {obras.map(ob => <option key={ob.id} value={ob.id}>{ob.name}</option>)}
-                </select>
-                {currentUser.obraId !== 'all' && (
-                  <span className="text-[9px] text-slate-400 mt-1 block">
-                    🔒 Vinculado à sua filial
-                  </span>
-                )}
               </div>
 
               <div>
@@ -545,7 +594,7 @@ export default function RACForm({ rac, onSave, onCancel, obras, currentUser, use
                 </div>
               )}
 
-              {classification === 'Reclamação de Cliente' && (
+              {origin === ORIGEM_RECLAMACAO && (
                 <div>
                   <label className="text-xs font-bold text-slate-500 uppercase tracking-widest block mb-1">Meio de Contato de Reclamação</label>
                   <select
@@ -609,7 +658,7 @@ export default function RACForm({ rac, onSave, onCancel, obras, currentUser, use
                     value={immediateResponsible}
                     onChange={(e) => setImmediateResponsible(e.target.value)}
                     placeholder="Selecione ou digite o responsável"
-                    className="w-full text-sm border border-slate-200 rounded-lg p-2 pr-28 focus:outline-none focus:ring-1 focus:ring-[#1b4324]"
+                    className="w-full text-sm border border-slate-200 rounded-lg p-2 pr-28 focus:outline-none focus:ring-1 focus:ring-[color:var(--brand-fg)]"
                   />
                   {usuarios.length > 0 && (
                     <div className="absolute right-1 top-1 bottom-1 flex items-center">
@@ -643,8 +692,8 @@ export default function RACForm({ rac, onSave, onCancel, obras, currentUser, use
                 </datalist>
 
                 {responsibleCorporateEmail ? (
-                  <div className="flex items-center space-x-1.5 text-[11px] text-[#1b4324] bg-emerald-50 border border-emerald-200 px-2.5 py-1.5 rounded-lg mt-1 font-medium animate-fadeIn">
-                    <Mail className="w-3.5 h-3.5 text-[#1b4324] shrink-0" />
+                  <div className="flex items-center space-x-1.5 text-[11px] text-[color:var(--brand-fg)] bg-emerald-50 border border-emerald-200 px-2.5 py-1.5 rounded-lg mt-1 font-medium animate-fadeIn">
+                    <Mail className="w-3.5 h-3.5 text-[color:var(--brand-fg)] shrink-0" />
                     <span className="truncate">
                       E-mail Corporativo: <strong className="font-mono">{responsibleCorporateEmail}</strong>
                     </span>
@@ -809,6 +858,14 @@ export default function RACForm({ rac, onSave, onCancel, obras, currentUser, use
                             onChange={(e) => updateActionValue(apItem.id, 'responsible', e.target.value)}
                             className="bg-transparent border-b border-transparent focus:border-slate-300 w-full text-sm focus:outline-none"
                           />
+                          <input
+                            type="email"
+                            value={apItem.responsibleEmail || ''}
+                            placeholder="E-mail do responsável *"
+                            aria-label="E-mail do responsável"
+                            onChange={(e) => updateActionValue(apItem.id, 'responsibleEmail', e.target.value)}
+                            className={`mt-1 bg-transparent border-b focus:border-slate-300 w-full text-xs focus:outline-none ${!emailDaAcaoOk(apItem.responsibleEmail, apItem.status) ? 'border-rose-400 text-rose-600' : 'border-transparent text-slate-500'}`}
+                          />
                         </td>
                         <td className="p-3 font-mono">
                           <input 
@@ -827,6 +884,7 @@ export default function RACForm({ rac, onSave, onCancel, obras, currentUser, use
                             <option value="Pendente">Pendente</option>
                             <option value="Em Andamento">Em Andamento</option>
                             <option value="Concluída">Concluída</option>
+                            <option value="Cancelada">Cancelada</option>
                           </select>
                         </td>
                         <td className="p-3">
@@ -856,7 +914,7 @@ export default function RACForm({ rac, onSave, onCancel, obras, currentUser, use
 
             {/* Add action row tool */}
             <div className="bg-slate-50 border border-slate-200 rounded-lg p-4 grid grid-cols-1 md:grid-cols-4 gap-3 items-end">
-              <div className="md:col-span-2 space-y-1">
+              <div className="md:col-span-4 space-y-1">
                 <label className="text-[10px] font-bold text-slate-500 uppercase tracking-widest block">Novas tratativas do SGI</label>
                 <input 
                   type="text" 
@@ -873,13 +931,30 @@ export default function RACForm({ rac, onSave, onCancel, obras, currentUser, use
                   type="text" 
                   list="colaboradores-sgi-list"
                   value={newActionResp}
-                  onChange={(e) => setNewActionResp(e.target.value)}
+                  onChange={(e) => {
+                    const nome = e.target.value;
+                    setNewActionResp(nome);
+                    // Colaborador escolhido da lista: preenche o e-mail se ainda estiver vazio
+                    const email = emailDoUsuario(nome);
+                    if (email && !newActionEmail.trim()) setNewActionEmail(email);
+                  }}
                   placeholder="Nome ou colaborador corporativo"
                   className="bg-white border border-slate-200 rounded text-sm p-2 w-full"
                 />
               </div>
 
               <div className="space-y-1">
+                <label className="text-[10px] font-bold text-slate-500 uppercase tracking-widest block">E-mail do Responsável *</label>
+                <input
+                  type="email"
+                  value={newActionEmail}
+                  onChange={(e) => setNewActionEmail(e.target.value)}
+                  placeholder="nome@aclf.com.br"
+                  className="bg-white border border-slate-200 rounded text-sm p-2 w-full"
+                />
+              </div>
+
+              <div className="md:col-span-2 space-y-1">
                 <label className="text-[10px] font-bold text-slate-500 uppercase tracking-widest block font-medium">Prazo de Fechamento</label>
                 <div className="flex space-x-2">
                   <input 
@@ -891,7 +966,7 @@ export default function RACForm({ rac, onSave, onCancel, obras, currentUser, use
                   <button
                     type="button"
                     onClick={addActionPlanItem}
-                    className="cursor-pointer bg-[#1b4324] hover:bg-[#15341c] text-white font-bold p-2 px-3 rounded flex items-center justify-center text-xs"
+                    className="cursor-pointer bg-[color:var(--brand)] hover:bg-[color:var(--brand-hover)] text-white font-bold p-2 px-3 rounded flex items-center justify-center text-xs"
                     title="Adicionar ação"
                   >
                     Adicionar
@@ -919,7 +994,7 @@ export default function RACForm({ rac, onSave, onCancel, obras, currentUser, use
                       onChange={(e) => setHasOtherProcessImpacts(e.target.checked)}
                       className="sr-only peer"
                     />
-                    <div className="w-11 h-6 bg-slate-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-[#1b4324]"></div>
+                    <div className="w-11 h-6 bg-slate-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-[color:var(--brand)]"></div>
                     <span className="ml-2 text-xs font-semibold text-slate-600">Impacta outros processos?</span>
                   </label>
                 </div>
@@ -936,7 +1011,7 @@ export default function RACForm({ rac, onSave, onCancel, obras, currentUser, use
                             onClick={() => toggleImpactedProcess(p)}
                             className={`px-3 py-1.5 rounded text-xs font-semibold border transition-all ${
                               impactedProcesses.includes(p)
-                                ? 'bg-[#1b4324] border-[#1b4324] text-white shadow-xs'
+                                ? 'bg-[color:var(--brand)] border-[color:var(--brand-fg)] text-white shadow-xs'
                                 : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'
                             }`}
                           >
@@ -971,7 +1046,7 @@ export default function RACForm({ rac, onSave, onCancel, obras, currentUser, use
                       onChange={(e) => setIsAssociatedWithBusinessRisk(e.target.checked)}
                       className="sr-only peer"
                     />
-                    <div className="w-11 h-6 bg-slate-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-[#1b4324]"></div>
+                    <div className="w-11 h-6 bg-slate-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-[color:var(--brand)]"></div>
                     <span className="ml-2 text-xs font-semibold text-slate-600">Está associado a Risco do Negócio (SWOT)?</span>
                   </label>
                 </div>
@@ -1003,7 +1078,7 @@ export default function RACForm({ rac, onSave, onCancel, obras, currentUser, use
                       onChange={(e) => setNeedsDocRevision(e.target.checked)}
                       className="sr-only peer"
                     />
-                    <div className="w-11 h-6 bg-slate-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-[#1b4324]"></div>
+                    <div className="w-11 h-6 bg-slate-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-[color:var(--brand)]"></div>
                     <span className="ml-2 text-xs font-semibold text-slate-600">Exige revisão de procedimento/formulário?</span>
                   </label>
                 </div>
@@ -1032,7 +1107,7 @@ export default function RACForm({ rac, onSave, onCancel, obras, currentUser, use
                       onChange={(e) => setNeedsSGIChange(e.target.checked)}
                       className="sr-only peer"
                     />
-                    <div className="w-11 h-6 bg-slate-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-[#1b4324]"></div>
+                    <div className="w-11 h-6 bg-slate-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-[color:var(--brand)]"></div>
                     <span className="ml-2 text-xs font-semibold text-slate-600">É necessário abrir plano de 'Gestão de Mudanças'?</span>
                   </label>
                 </div>
@@ -1041,7 +1116,7 @@ export default function RACForm({ rac, onSave, onCancel, obras, currentUser, use
           </div>
 
           {/* SGI Area Quality Control exclusive lock card */}
-          <div className="bg-[#1b4324] text-white border border-emerald-950 shadow-md rounded-xl p-6 space-y-4">
+          <div className="bg-[color:var(--brand)] text-white border border-emerald-950 shadow-md rounded-xl p-6 space-y-4">
             <h3 className="text-base font-bold text-white flex items-center space-x-2">
               <Lock className="w-4 h-4 text-emerald-300 shrink-0" />
               <span>Verificação da Eficácia (Área Exclusiva SGI)</span>
@@ -1118,7 +1193,7 @@ export default function RACForm({ rac, onSave, onCancel, obras, currentUser, use
             </button>
             <button
               type="submit"
-              className="cursor-pointer bg-[#1b4324] hover:bg-[#15341c] text-white px-8 py-2.5 rounded text-xs font-bold uppercase tracking-wider text-center"
+              className="cursor-pointer bg-[color:var(--brand)] hover:bg-[color:var(--brand-hover)] text-white px-8 py-2.5 rounded text-xs font-bold uppercase tracking-wider text-center"
             >
               Confirmar e Salvar no SGI
             </button>
@@ -1126,7 +1201,7 @@ export default function RACForm({ rac, onSave, onCancel, obras, currentUser, use
         </form>
       ) : (
         /* RENDER PRESTIGE FORM VIEW DIRECTLY MATCHING THE PDF DOCUMENT LAYOUT */
-        <div className="bg-white border border-slate-300 rounded shadow-lg p-8 space-y-5 print:shadow-none print:border-none print:p-0" id="document-preview">
+        <div className="tema-claro bg-white border border-slate-300 rounded shadow-lg p-8 space-y-5 print:shadow-none print:border-none print:p-0" id="document-preview">
           
           {/* Header mimicking Page 5 Header */}
           <div className="border border-slate-300 grid grid-cols-12 text-slate-800 font-sans" id="pdf-header-box">
@@ -1167,25 +1242,15 @@ export default function RACForm({ rac, onSave, onCancel, obras, currentUser, use
           {/* Yellow Row Metadata mimic of page 5 */}
           <div className="border border-slate-300 grid grid-cols-12 gap-y-2 text-xs divide-x divide-slate-300 bg-slate-50/50">
             {/* Sector */}
-            <div className="col-span-3 p-2">
+            <div className="col-span-4 p-2">
               <span className="bg-yellow-200/90 text-[10px] font-bold text-slate-700 uppercase px-1 rounded block w-fit mb-1">
                 Processo/Setor:
               </span>
               <span className="font-semibold text-slate-800 px-1">{sector}</span>
             </div>
 
-            {/* Obra */}
-            <div className="col-span-3 p-2">
-              <span className="bg-yellow-200/90 text-[10px] font-bold text-slate-700 uppercase px-1 rounded block w-fit mb-1">
-                Obra (Filial):
-              </span>
-              <span className="font-semibold text-slate-800 px-1 font-sans">
-                {obras.find(o => o.id === (rac?.obraId || obraId))?.name || 'Geral SGI'}
-              </span>
-            </div>
-
             {/* Local */}
-            <div className="col-span-3 p-2">
+            <div className="col-span-4 p-2">
               <span className="text-[10px] uppercase text-slate-400 font-bold block mb-1">Local:</span>
               <span className="font-medium text-slate-800">
                 {location ? location : <span className="text-slate-400 italic">Não especificado / Geral</span>}
@@ -1198,7 +1263,7 @@ export default function RACForm({ rac, onSave, onCancel, obras, currentUser, use
             </div>
 
             {/* Responsável pela Abertura */}
-            <div className="col-span-3 p-2">
+            <div className="col-span-4 p-2">
               <span className="bg-yellow-200/90 text-[10px] font-bold text-slate-700 uppercase px-1 rounded block w-fit mb-1">
                 Responsável Pela Abertura:
               </span>
@@ -1284,8 +1349,8 @@ export default function RACForm({ rac, onSave, onCancel, obras, currentUser, use
                   <span className="text-slate-400 font-bold uppercase text-[9px] block mb-1">RESPONSÁVEL:</span>
                   <span className="font-bold text-slate-800 block">{immediateResponsible || 'SGI / Operações'}</span>
                   {responsibleCorporateEmail && (
-                    <span className="inline-flex items-center space-x-1 mt-1 text-[10px] text-[#1b4324] bg-emerald-50 border border-emerald-200 px-1.5 py-0.5 rounded font-mono">
-                      <Mail className="w-2.5 h-2.5 text-[#1b4324]" />
+                    <span className="inline-flex items-center space-x-1 mt-1 text-[10px] text-[color:var(--brand-fg)] bg-emerald-50 border border-emerald-200 px-1.5 py-0.5 rounded font-mono">
+                      <Mail className="w-2.5 h-2.5 text-[color:var(--brand-fg)]" />
                       <span>{responsibleCorporateEmail}</span>
                     </span>
                   )}
@@ -1395,10 +1460,12 @@ export default function RACForm({ rac, onSave, onCancel, obras, currentUser, use
                         <td className="p-2.5 border-r border-slate-200">
                           <span className={`px-2 py-0.5 rounded text-[10px] font-bold font-mono ${
                             apItem.status === 'Concluída' 
-                              ? 'bg-[#1b4324] text-white' 
+                              ? 'bg-[color:var(--brand)] text-white' 
                               : apItem.status === 'Em Andamento' 
                                 ? 'bg-amber-50 text-amber-800 border border-amber-300'
-                                : 'bg-slate-200 text-slate-750'
+                                : apItem.status === 'Cancelada'
+                                  ? 'bg-slate-100 text-slate-500 line-through'
+                                  : 'bg-slate-200 text-slate-750'
                           }`}>
                             {apItem.status}
                           </span>
@@ -1493,7 +1560,7 @@ export default function RACForm({ rac, onSave, onCancel, obras, currentUser, use
 
           {/* Section: VERIFICAÇÃO DA EFICÁCIA (ÁREA EXCLUSIVA SGI) */}
           <div className="border border-slate-300 rounded-sm overflow-hidden" id="pdf-efficacy-verification">
-            <div className="bg-[#1b4324] text-white font-extrabold text-xs uppercase p-2 border-b border-slate-300 font-mono tracking-wider">
+            <div className="bg-[color:var(--brand)] text-white font-extrabold text-xs uppercase p-2 border-b border-slate-300 font-mono tracking-wider">
               VERIFICAÇÃO DA EFICÁCIA (ÁREA EXCLUSIVA DO SGI):
             </div>
 
@@ -1502,7 +1569,7 @@ export default function RACForm({ rac, onSave, onCancel, obras, currentUser, use
                 <span className="text-slate-400 block text-[9px] uppercase font-bold mb-1">Eficácia das Ações:</span>
                 <span className={`font-extrabold px-3 py-1 border rounded text-[11px] block w-fit ${
                   efficacyStatus === 'Eficaz' 
-                    ? 'bg-[#1b4324] text-white border-[#1b4324]' 
+                    ? 'bg-[color:var(--brand)] text-white border-[color:var(--brand-fg)]' 
                     : efficacyStatus === 'Ineficaz' 
                       ? 'bg-rose-100 text-rose-800 border-rose-300'
                       : 'bg-[#cca43b]/10 text-[#cca43b] border-[#cca43b]/40'
@@ -1550,10 +1617,9 @@ export default function RACForm({ rac, onSave, onCancel, obras, currentUser, use
       {/* EMAIL DISPATCH MODAL */}
       {showEmailModal && (() => {
         const emailCfg = getStoredEmailConfig();
-        const currentObraName = obras.find(o => o.id === (rac?.obraId || obraId))?.name || 'ACLF Empreendimentos';
         const modalSubject = emailCfg.subjectTemplate
           .replace('{controlCode}', controlCode || '000')
-          .replace('{obraName}', currentObraName)
+          .replace('{obraName}', sector || 'ACLF Empreendimentos') // modelos antigos: {obraName} vira o setor
           .replace('{sector}', sector || 'Geral')
           .replace('{classification}', classification || 'Inicial');
 
@@ -1577,7 +1643,7 @@ export default function RACForm({ rac, onSave, onCancel, obras, currentUser, use
               {/* Modal Top Bar */}
               <div className="bg-slate-900 text-white p-4 px-6 flex items-center justify-between">
                 <div className="flex items-center space-x-2.5">
-                  <div className="p-1.5 bg-[#1b4324] rounded-lg text-emerald-300">
+                  <div className="p-1.5 bg-[color:var(--brand)] rounded-lg text-emerald-300">
                     <Mail className="h-4 w-4" />
                   </div>
                   <div>
@@ -1614,7 +1680,7 @@ export default function RACForm({ rac, onSave, onCancel, obras, currentUser, use
                     </div>
                     <button
                       onClick={() => setShowEmailModal(false)}
-                      className="mt-2 bg-[#1b4324] text-white px-5 py-2 rounded-lg text-xs font-bold uppercase tracking-wider cursor-pointer shadow-xs"
+                      className="mt-2 bg-[color:var(--brand)] text-white px-5 py-2 rounded-lg text-xs font-bold uppercase tracking-wider cursor-pointer shadow-xs"
                     >
                       Fechar Janela
                     </button>
@@ -1636,10 +1702,10 @@ export default function RACForm({ rac, onSave, onCancel, obras, currentUser, use
                         {/* Responsible Target highlight */}
                         <div className="sm:col-span-2 bg-emerald-50 border border-emerald-200 rounded-lg p-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                           <div className="flex items-center space-x-2">
-                            <Mail className="h-4 w-4 text-[#1b4324] shrink-0" />
+                            <Mail className="h-4 w-4 text-[color:var(--brand-fg)] shrink-0" />
                             <div>
                               <span className="font-bold text-slate-600 uppercase text-[10px] block">Responsável Vinculado (Alvo Primário):</span>
-                              <span className="font-bold text-[#1b4324] text-xs">
+                              <span className="font-bold text-[color:var(--brand-fg)] text-xs">
                                 {immediateResponsible || 'Nenhum responsável informado'}
                               </span>
                               {responsibleCorporateEmail ? (
@@ -1664,7 +1730,7 @@ export default function RACForm({ rac, onSave, onCancel, obras, currentUser, use
                         </div>
                         <div className="sm:col-span-2">
                           <span className="font-bold text-slate-500 uppercase block text-[10px]">Assunto Gerado:</span>
-                          <span className="font-bold text-[#1b4324]">{modalSubject}</span>
+                          <span className="font-bold text-[color:var(--brand-fg)]">{modalSubject}</span>
                         </div>
                       </div>
                     </div>
@@ -1676,7 +1742,7 @@ export default function RACForm({ rac, onSave, onCancel, obras, currentUser, use
                       </span>
                       <div className="bg-white rounded-lg p-5 border border-slate-200 space-y-4 shadow-inner">
                         {/* Header Image */}
-                        <div className="text-center pb-3 border-b-2 border-[#1b4324]">
+                        <div className="text-center pb-3 border-b-2 border-[color:var(--brand-fg)]">
                           <img 
                             src={emailCfg.headerLogoUrl} 
                             alt="Logomarca ACLF" 
@@ -1686,8 +1752,8 @@ export default function RACForm({ rac, onSave, onCancel, obras, currentUser, use
 
                         {/* Status bar */}
                         <div className="flex justify-between items-center text-[10px] bg-slate-50 p-2 rounded border border-slate-200">
-                          <span className="font-bold text-[#1b4324] uppercase">RAC Nº {controlCode}</span>
-                          <span className="text-slate-500">Obra: {currentObraName}</span>
+                          <span className="font-bold text-[color:var(--brand-fg)] uppercase">RAC Nº {controlCode}</span>
+                          <span className="text-slate-500">Setor: {sector}</span>
                         </div>
 
                         {/* Intro text */}
@@ -1732,7 +1798,7 @@ export default function RACForm({ rac, onSave, onCancel, obras, currentUser, use
                   <button
                     onClick={handleSendEmailNow}
                     disabled={isSendingEmail}
-                    className="bg-[#1b4324] hover:bg-[#15341c] text-white px-5 py-2.5 rounded-lg text-xs font-bold uppercase tracking-wider flex items-center space-x-2 cursor-pointer shadow-sm disabled:opacity-50 transition-all"
+                    className="bg-[color:var(--brand)] hover:bg-[color:var(--brand-hover)] text-white px-5 py-2.5 rounded-lg text-xs font-bold uppercase tracking-wider flex items-center space-x-2 cursor-pointer shadow-sm disabled:opacity-50 transition-all"
                   >
                     {isSendingEmail ? (
                       <>

@@ -6,7 +6,7 @@
 // Esteira padrão (Mapeamento de Processo)
 export const DEFAULT_PIPELINE = ['Abertura', 'Planejamento', 'Avaliação', 'Execução', 'Concluído'] as const;
 // Esteira específica da Gestão de Mudança (MOC)
-export const MOC_PIPELINE = ['Abertas', 'Aguardando Aprovação', 'Em Execução', 'Concluídas', 'Aguardando Eficácia'] as const;
+export const MOC_PIPELINE = ['Aguardando Aprovação', 'Em Execução', 'Aguardando Eficácia', 'Concluídas'] as const;
 
 export type SgiStatus = typeof DEFAULT_PIPELINE[number] | typeof MOC_PIPELINE[number];
 
@@ -15,11 +15,12 @@ export const getPipeline = (module: string | null | undefined): readonly SgiStat
 
 // Status considerados "concluídos" para cálculo de resolutividade
 export const isDoneStatus = (status: string) =>
-  status === 'Concluído' || status === 'Concluídas' || status === 'Aguardando Eficácia';
+  status === 'Concluído' || status === 'Concluídas';
 
 // Converte status legados das MOCs (antiga esteira) para a nova esteira
 const LEGACY_MOC_STATUS: Record<string, SgiStatus> = {
-  'Abertura': 'Abertas',
+  'Abertura': 'Aguardando Aprovação',
+  'Abertas': 'Aguardando Aprovação',
   'Planejamento': 'Aguardando Aprovação',
   'Avaliação': 'Aguardando Aprovação',
   'Execução': 'Em Execução',
@@ -37,6 +38,8 @@ export const normalizeSgiRecords = (records: SgiRecord[]): SgiRecord[] =>
 export interface MocCronogramaItem {
   acao: string;
   responsavel: string;
+  /** E-mail do responsável pela ação (opcional) */
+  email?: string;
   prazo: string;
   status: string;
 }
@@ -76,6 +79,7 @@ export interface MocFormData {
   solicitanteNome: string;
   solicitanteAssinatura: string;
   solicitanteData: string;
+  aprovadorEmail: string; // Recebe o aviso por e-mail quando a solicitação é enviada
   aprovadorNome: string;
   aprovadorAssinatura: string;
   aprovadorData: string;
@@ -95,13 +99,58 @@ export const emptyMocForm = (): MocFormData => ({
   avaliadoPor: '', avaliadorFuncao: '', dataAnalise: '', prioridade: '', parecer: '',
   liberacaoRecursos: '', liberacaoJustificativa: '',
   solicitanteNome: '', solicitanteAssinatura: '', solicitanteData: '',
-  aprovadorNome: '', aprovadorAssinatura: '', aprovadorData: '',
+  aprovadorEmail: '', aprovadorNome: '', aprovadorAssinatura: '', aprovadorData: '',
   eficaciaObjetivo: '', eficaciaComunicada: '', eficaciaCronograma: '', avaliadorEficacia: '', dataEficacia: ''
 });
 
+// ---------- Etapa automática da Gestão de Mudança ----------
+export const acaoConcluida = (status?: string) => /^conclu[ií]d[oa]/i.test((status || '').trim());
+
+/** O aprovador deu o parecer e assinou */
+const aprovada = (m?: MocFormData) => !!m && m.parecer === 'Aprovada' && !!m.aprovadorAssinatura;
+const rejeitada = (m?: MocFormData) => !!m && m.parecer === 'Rejeitada' && !!m.aprovadorAssinatura;
+/** Falta a decisão do aprovador ("Aprovada parcialmente" volta para revisão, então continua pendente) */
+export const aprovacaoPendente = (m: MocFormData) => !aprovada(m) && !rejeitada(m);
+
+/** Todas as ações do cronograma concluídas (e existe pelo menos uma) */
+export const acoesConcluidas = (m?: MocFormData) => {
+  const acoes = (m?.cronograma || []).filter(c => c.acao?.trim());
+  return acoes.length > 0 && acoes.every(c => acaoConcluida(c.status));
+};
+
+/** O SGI respondeu as três perguntas da eficácia */
+const eficaciaFeita = (m?: MocFormData) => !!(m && m.eficaciaObjetivo && m.eficaciaComunicada && m.eficaciaCronograma);
+
+/**
+ * Etapa do kanban depois de uma alteração no FORM.92.
+ * Só muda quando algo relevante aconteceu nesta alteração (aprovação, ações, eficácia):
+ * assim, um card movido à mão fica onde foi colocado até o próximo acontecimento.
+ */
+export const etapaAposAlteracao = (atual: SgiStatus, antes: MocFormData | undefined, depois: MocFormData): SgiStatus => {
+  const mudou = (f: (m?: MocFormData) => boolean) => f(antes) !== f(depois);
+  const etapaDasAcoes: SgiStatus = acoesConcluidas(depois) ? 'Aguardando Eficácia' : 'Em Execução';
+
+  if (mudou(eficaciaFeita)) {
+    if (eficaciaFeita(depois)) return 'Concluídas';
+    if (atual === 'Concluídas') return etapaDasAcoes; // avaliação de eficácia desfeita
+  }
+  if (mudou(rejeitada) && rejeitada(depois)) return 'Concluídas'; // não será implantada
+  if (mudou(aprovada)) {
+    if (!aprovada(depois)) return 'Aguardando Aprovação'; // aprovação desfeita
+    if (atual === 'Aguardando Aprovação' || rejeitada(antes)) return etapaDasAcoes;
+  }
+  if (mudou(rejeitada) && atual === 'Concluídas') return 'Aguardando Aprovação'; // rejeição desfeita
+  if (mudou(acoesConcluidas)) {
+    if (acoesConcluidas(depois) && (atual === 'Em Execução' || (atual === 'Aguardando Aprovação' && aprovada(depois)))) return 'Aguardando Eficácia';
+    if (!acoesConcluidas(depois) && atual === 'Aguardando Eficácia') return 'Em Execução'; // ação reaberta ou incluída
+  }
+  return atual;
+};
+
 export interface SgiRecord {
   id: string;
-  obraId: string;
+  /** Legado: os registros não são mais vinculados a uma obra */
+  obraId?: string;
   module: 'mudanca' | 'processo_fluxo' | 'processo_riscos' | 'processo_oportunidades' | 'processo_indicadores' | 'processo_acoes';
   title: string;
   description: string;
@@ -113,6 +162,7 @@ export interface SgiRecord {
   targetValue?: string;
   currentValue?: string;
   moc?: MocFormData; // Dados completos do FORM.92 (apenas módulo 'mudanca')
+  importado?: boolean; // Trazido de um documento feito fora da aplicação
 }
 
 export const INITIAL_SGI_RECORDS: SgiRecord[] = [

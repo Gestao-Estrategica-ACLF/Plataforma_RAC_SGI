@@ -1,5 +1,5 @@
 /**
- * Cliente Supabase da Plataforma RAC SGI.
+ * Cliente Supabase do SGIntegra.
  * Projeto: gestaoestrategica@aclf.com.br's Project — schema próprio "plataforma_rac_sgi".
  */
 import { createClient } from '@supabase/supabase-js';

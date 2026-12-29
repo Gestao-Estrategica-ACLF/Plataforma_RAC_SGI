@@ -82,7 +82,7 @@ export default function QuickShortcuts({ shortcuts, storageKey }: QuickShortcuts
                 key={`vazio-${i}`}
                 type="button"
                 onClick={() => setPickingSlot(i)}
-                className="h-[76px] rounded-xl border-2 border-dashed border-slate-300 text-slate-400 hover:border-[#1b4324]/50 hover:text-[#1b4324] hover:bg-[#1b4324]/[0.03] flex items-center justify-center gap-2 text-sm font-semibold transition-colors cursor-pointer"
+                className="h-[76px] rounded-xl border-2 border-dashed border-slate-300 text-slate-400 hover:border-[color:var(--brand-fg)]/50 hover:text-[color:var(--brand-fg)] hover:bg-[color:var(--brand)]/[0.03] flex items-center justify-center gap-2 text-sm font-semibold transition-colors cursor-pointer"
                 aria-label={`Adicionar atalho no espaço ${i + 1}`}
               >
                 <Plus className="h-5 w-5" />
@@ -97,13 +97,13 @@ export default function QuickShortcuts({ shortcuts, storageKey }: QuickShortcuts
                 type="button"
                 onClick={s.onClick}
                 title={s.description}
-                className="w-full h-[76px] text-left bg-white rounded-xl border border-slate-200 hover:border-[#1b4324]/50 hover:shadow-sm hover:-translate-y-0.5 p-3.5 pr-9 flex items-center gap-3 transition-all duration-200 cursor-pointer"
+                className="w-full h-[76px] text-left bg-white rounded-xl border border-slate-200 hover:border-[color:var(--brand-fg)]/50 hover:shadow-sm hover:-translate-y-0.5 p-3.5 pr-9 flex items-center gap-3 transition-all duration-200 cursor-pointer"
               >
                 <span className={`h-10 w-10 rounded-lg flex items-center justify-center shrink-0 ${s.iconClassName}`}>
                   <Icon className="h-5 w-5" />
                 </span>
                 <span className="min-w-0">
-                  <span className="block text-sm font-semibold text-slate-900 group-hover:text-[#1b4324] leading-tight">{s.label}</span>
+                  <span className="block text-sm font-semibold text-slate-900 group-hover:text-[color:var(--brand-fg)] leading-tight">{s.label}</span>
                   <span className="block text-[11px] text-slate-500 leading-snug mt-0.5 truncate">{s.description}</span>
                 </span>
               </button>
@@ -164,16 +164,16 @@ export default function QuickShortcuts({ shortcuts, storageKey }: QuickShortcuts
                             setSlot(pickingSlot, s.id);
                             setPickingSlot(null);
                           }}
-                          className="w-full text-left flex items-center gap-3 p-2.5 rounded-xl hover:bg-[#1b4324]/[0.05] focus:bg-[#1b4324]/[0.05] focus:outline-none cursor-pointer group"
+                          className="w-full text-left flex items-center gap-3 p-2.5 rounded-xl hover:bg-[color:var(--brand)]/[0.05] focus:bg-[color:var(--brand)]/[0.05] focus:outline-none cursor-pointer group"
                         >
                           <span className={`h-9 w-9 rounded-lg flex items-center justify-center shrink-0 ${s.iconClassName}`}>
                             <Icon className="h-[18px] w-[18px]" />
                           </span>
                           <span className="min-w-0 flex-1">
-                            <span className="block text-sm font-semibold text-slate-900 group-hover:text-[#1b4324]">{s.label}</span>
+                            <span className="block text-sm font-semibold text-slate-900 group-hover:text-[color:var(--brand-fg)]">{s.label}</span>
                             <span className="block text-xs text-slate-500">{s.description}</span>
                           </span>
-                          <Plus className="h-4 w-4 text-slate-300 group-hover:text-[#1b4324]" />
+                          <Plus className="h-4 w-4 text-slate-300 group-hover:text-[color:var(--brand-fg)]" />
                         </button>
                       </li>
                     );

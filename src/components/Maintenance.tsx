@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Obra, Perfil, Usuario } from '../types';
+import { Perfil, Usuario } from '../types';
 import { SECTORS } from '../data/mockData';
 import { 
   Building, 
@@ -19,13 +19,12 @@ import {
 } from 'lucide-react';
 import EmailConfigTab from './EmailConfigTab';
 import UnderlineTabs from './UnderlineTabs';
+import { confirmar } from '../lib/dialogo';
 import PageHeader from './PageHeader';
 
 interface MaintenanceProps {
-  obras: Obra[];
   usuarios: Usuario[];
   perfis: Perfil[];
-  setObras: (obras: Obra[]) => void;
   setUsuarios: (usuarios: Usuario[]) => void;
   setPerfis: (perfis: Perfil[]) => void;
   currentUser: Usuario;
@@ -33,25 +32,20 @@ interface MaintenanceProps {
 }
 
 export default function Maintenance({
-  obras,
   usuarios,
   perfis,
-  setObras,
   setUsuarios,
   setPerfis,
   currentUser,
   onClose
 }: MaintenanceProps) {
-  const [activeTab, setActiveTab] = useState<'obras' | 'usuarios' | 'perfis' | 'email'>('obras');
+  const [activeTab, setActiveTab] = useState<'usuarios' | 'perfis' | 'email'>('usuarios');
 
   // Fields for adding new items
-  const [newObra, setNewObra] = useState({ name: '', code: '', location: '' });
-  const [editingObraId, setEditingObraId] = useState<string | null>(null);
-  const [editingObraData, setEditingObraData] = useState({ name: '', code: '', location: '' });
-
-  const [newUsuario, setNewUsuario] = useState({ name: '', username: '', email: '', password: '', status: 'Active', perfilId: '', obraId: '', setor: '' });
+  // Usuários não são mais vinculados a uma obra: o vínculo gravado é sempre "all"
+  const [newUsuario, setNewUsuario] = useState({ name: '', username: '', email: '', password: '', status: 'Active', perfilId: '', setor: '' });
   const [editingUsuarioId, setEditingUsuarioId] = useState<string | null>(null);
-  const [editingUsuarioData, setEditingUsuarioData] = useState({ name: '', username: '', email: '', password: '', perfilId: '', obraId: '', setor: '' });
+  const [editingUsuarioData, setEditingUsuarioData] = useState({ name: '', username: '', email: '', password: '', perfilId: '', setor: '' });
 
   const [newPerfil, setNewPerfil] = useState({
     name: '',
@@ -73,14 +67,14 @@ export default function Maintenance({
   const isSgiAdmin = myPerfil?.isSgiAdmin ?? currentUser.perfilId === 'perfil-sgi';
   const pendentes = usuarios.filter(u => u.status === 'pendente');
 
-  const aprovarAcesso = (u: Usuario) => {
-    if (!confirm(`Aprovar ${u.name} (${u.email}) como Administrador SGI?`)) return;
+  const aprovarAcesso = async (u: Usuario) => {
+    if (!(await confirmar(`${u.name} (${u.email}) passará a ter acesso como Administrador SGI.`, { titulo: 'Aprovar acesso?', botao: 'Aprovar' }))) return;
     setUsuarios(usuarios.map(x => (x.id === u.id ? { ...x, status: 'ativo', perfilId: 'perfil-sgi', obraId: 'all' } : x)));
     showFeedback(`${u.name} aprovado como Administrador SGI.`);
   };
 
-  const recusarAcesso = (u: Usuario) => {
-    if (!confirm(`Recusar o pedido de acesso de ${u.name} (${u.email})?`)) return;
+  const recusarAcesso = async (u: Usuario) => {
+    if (!(await confirmar(`O pedido de acesso de ${u.name} (${u.email}) será recusado.`, { titulo: 'Recusar acesso?', botao: 'Recusar', perigo: true }))) return;
     setUsuarios(usuarios.map(x => (x.id === u.id ? { ...x, status: 'recusado' } : x)));
     showFeedback(`Pedido de ${u.name} recusado.`);
   };
@@ -90,61 +84,11 @@ export default function Maintenance({
     setTimeout(() => setFeedback(null), 4000);
   };
 
-  // --- Obras Handlers ---
-  const handleAddObra = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!newObra.name || !newObra.code) {
-      showFeedback('Por favor, defina o nome e código da obra.', 'error');
-      return;
-    }
-    const id = `obra-${Date.now()}`;
-    const entry: Obra = {
-      id,
-      name: newObra.name,
-      code: newObra.code.toUpperCase(),
-      location: newObra.location
-    };
-    setObras([...obras, entry]);
-    setNewObra({ name: '', code: '', location: '' });
-    showFeedback('Obra cadastrada com sucesso!');
-  };
-
-  const handleStartEditObra = (ob: Obra) => {
-    setEditingObraId(ob.id);
-    setEditingObraData({ name: ob.name, code: ob.code, location: ob.location || '' });
-  };
-
-  const handleSaveObra = (id: string) => {
-    if (!editingObraData.name || !editingObraData.code) {
-      showFeedback('Nome e código são obrigatórios.', 'error');
-      return;
-    }
-    setObras(obras.map(o => o.id === id ? { ...o, ...editingObraData } : o));
-    setEditingObraId(null);
-    showFeedback('Obra atualizada.');
-  };
-
-  const handleDeleteObra = (id: string) => {
-    if (obras.length <= 1) {
-      showFeedback('O sistema precisa de no mínimo 1 obra configurada.', 'error');
-      return;
-    }
-    const linkedUsers = usuarios.filter(u => u.obraId === id);
-    if (linkedUsers.length > 0) {
-      showFeedback(`Não é possível excluir esta obra, pois existem ${linkedUsers.length} usuários vinculados a ela.`, 'error');
-      return;
-    }
-    if (confirm('Tem certeza que deseja excluir esta Obra/Filial?')) {
-      setObras(obras.filter(o => o.id !== id));
-      showFeedback('Obra excluída.');
-    }
-  };
-
   // --- Users Handlers ---
   const handleAddUsuario = (e: React.FormEvent) => {
     e.preventDefault();
     const normalizedEmail = newUsuario.email.trim().toLowerCase();
-    if (!newUsuario.name || !normalizedEmail || !newUsuario.perfilId || !newUsuario.obraId) {
+    if (!newUsuario.name || !normalizedEmail || !newUsuario.perfilId) {
       showFeedback('Faltam dados obrigatórios para criar o usuário.', 'error');
       return;
     }
@@ -166,12 +110,12 @@ export default function Maintenance({
       username: normalizedEmail.split('@')[0],
       email: normalizedEmail,
       perfilId: newUsuario.perfilId,
-      obraId: newUsuario.obraId,
+      obraId: 'all',
       setor: newUsuario.setor || undefined
     };
 
     setUsuarios([...usuarios, user]);
-    setNewUsuario({ name: '', username: '', email: '', password: '', status: 'Active', perfilId: '', obraId: '', setor: '' });
+    setNewUsuario({ name: '', username: '', email: '', password: '', status: 'Active', perfilId: '', setor: '' });
     showFeedback('Usuário cadastrado com sucesso!');
   };
 
@@ -183,14 +127,13 @@ export default function Maintenance({
       email: u.email || `${u.username}@aclf.com.br`,
       password: '',
       perfilId: u.perfilId,
-      obraId: u.obraId,
       setor: u.setor || ''
     });
   };
 
   const handleSaveUsuario = (id: string) => {
     const normalizedEmail = (editingUsuarioData.email || '').trim().toLowerCase();
-    if (!editingUsuarioData.name || !normalizedEmail || !editingUsuarioData.perfilId || !editingUsuarioData.obraId) {
+    if (!editingUsuarioData.name || !normalizedEmail || !editingUsuarioData.perfilId) {
       showFeedback('Preencha os campos obrigatórios do usuário.', 'error');
       return;
     }
@@ -203,6 +146,7 @@ export default function Maintenance({
     setUsuarios(usuarios.map(u => u.id === id ? { 
       ...u, 
       ...editingUsuarioData,
+      obraId: 'all',
       setor: editingUsuarioData.setor || undefined,
       email: normalizedEmail
     } : u));
@@ -210,12 +154,13 @@ export default function Maintenance({
     showFeedback('Informações do usuário atualizadas com sucesso.');
   };
 
-  const handleDeleteUsuario = (id: string) => {
+  const handleDeleteUsuario = async (id: string) => {
     if (id === currentUser.id) {
       showFeedback('Erro: Você não pode excluir a sua própria conta ativa em uso!', 'error');
       return;
     }
-    if (confirm('Deseja realmente remover este usuário do sistema?')) {
+    const usr = usuarios.find(u => u.id === id);
+    if (await confirmar(`${usr?.name || 'Este usuário'} será removido do sistema.`, { titulo: 'Remover usuário?', botao: 'Remover', perigo: true })) {
       setUsuarios(usuarios.filter(u => u.id !== id));
       showFeedback('Usuário removido.');
     }
@@ -269,13 +214,13 @@ export default function Maintenance({
     showFeedback('Perfil e permissões salvas.');
   };
 
-  const handleDeletePerfil = (id: string) => {
+  const handleDeletePerfil = async (id: string) => {
     const linkedUsers = usuarios.filter(u => u.perfilId === id);
     if (linkedUsers.length > 0) {
       showFeedback(`Não é possível excluir o perfil. Existem ${linkedUsers.length} usuários fazendo uso dele.`, 'error');
       return;
     }
-    if (confirm('Isso excluirá permanentemente o perfil. Deseja prosseguir?')) {
+    if (await confirmar('O perfil será excluído permanentemente.', { titulo: 'Excluir perfil?', perigo: true })) {
       setPerfis(perfis.filter(p => p.id !== id));
       showFeedback('Perfil excluído.');
     }
@@ -330,7 +275,7 @@ export default function Maintenance({
                   <button
                     type="button"
                     onClick={() => aprovarAcesso(u)}
-                    className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-sm font-semibold text-white bg-[#1b4324] hover:bg-[#245a30] rounded-xl shadow-sm cursor-pointer transition-colors"
+                    className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-sm font-semibold text-white bg-[color:var(--brand)] hover:bg-[color:var(--brand-light)] rounded-xl shadow-sm cursor-pointer transition-colors"
                   >
                     <Check className="h-4 w-4" />
                     Aprovar
@@ -349,150 +294,11 @@ export default function Maintenance({
         active={activeTab}
         onChange={setActiveTab}
         tabs={[
-          { id: 'obras', label: 'Obras (Filiais)', icon: Building },
           { id: 'usuarios', label: 'Usuários', icon: Users },
           { id: 'perfis', label: 'Perfis & Acessos', icon: ShieldAlert },
           { id: 'email', label: 'Configuração de e-mail', icon: Mail }
         ]}
       />
-
-      {/* TAB 1: OBRAS */}
-      {activeTab === 'obras' && (
-        <div id="tab-content-obras" className="grid grid-cols-1 lg:grid-cols-3 gap-8">
-          {/* Form Create Obra */}
-          <div className="bg-white border border-slate-200/80 rounded-2xl shadow-[0_1px_2px_rgba(15,23,42,0.04)] p-5 space-y-4 h-fit">
-            <h2 className="text-[15px] font-bold text-slate-900 border-b border-slate-100 pb-3">Cadastrar Nova Obra (Filial)</h2>
-            <form onSubmit={handleAddObra} className="space-y-3.5">
-              <div>
-                <label className="text-xs font-semibold text-slate-600 block mb-1.5">Nome Fantasia da Obra</label>
-                <input
-                  type="text"
-                  value={newObra.name}
-                  onChange={(e) => setNewObra({ ...newObra, name: e.target.value })}
-                  placeholder="Ex: Belém Boulevard"
-                  className="w-full text-sm border border-slate-200 px-3 py-2.5 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#1b4324]/20 focus:border-[#1b4324]/50 focus:bg-white bg-slate-50 transition-all font-medium"
-                />
-              </div>
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="text-xs font-semibold text-slate-600 block mb-1.5">Código de Cadastro</label>
-                  <input
-                    type="text"
-                    value={newObra.code}
-                    onChange={(e) => setNewObra({ ...newObra, code: e.target.value })}
-                    placeholder="Ex: OBR-BB"
-                    className="w-full text-sm border border-slate-200 px-3 py-2.5 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#1b4324]/20 focus:border-[#1b4324]/50 focus:bg-white bg-slate-50 transition-all font-bold uppercase font-mono"
-                  />
-                </div>
-                <div>
-                  <label className="text-xs font-semibold text-slate-600 block mb-1.5">Cidade / Regional</label>
-                  <input
-                    type="text"
-                    value={newObra.location}
-                    onChange={(e) => setNewObra({ ...newObra, location: e.target.value })}
-                    placeholder="Ex: Belém - PA"
-                    className="w-full text-sm border border-slate-200 px-3 py-2.5 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#1b4324]/20 focus:border-[#1b4324]/50 focus:bg-white bg-slate-50 transition-all font-medium"
-                  />
-                </div>
-              </div>
-              <button
-                type="submit"
-                className="cursor-pointer bg-[#1b4324] hover:bg-[#245a30] text-white w-full py-2.5 rounded-xl text-sm font-semibold flex items-center justify-center gap-1.5 shadow-sm hover:shadow transition-all"
-              >
-                <Plus className="h-4 w-4" />
-                <span>Adicionar Obra</span>
-              </button>
-            </form>
-          </div>
-
-          {/* Obras Directory */}
-          <div className="lg:col-span-2 bg-white border border-slate-200/80 rounded-2xl shadow-[0_1px_2px_rgba(15,23,42,0.04)] p-6 space-y-4">
-            <h2 className="text-[15px] font-bold text-slate-900">Diretório de Obras e Filiais Cadastradas</h2>
-            <div className="border border-slate-200/80 rounded-xl divide-y divide-slate-100 overflow-hidden">
-              {obras.map((ob) => {
-                const isEditing = editingObraId === ob.id;
-                return (
-                  <div key={ob.id} className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4 transition-colors hover:bg-slate-50/50">
-                    {isEditing ? (
-                      <div className="flex-1 grid grid-cols-1 sm:grid-cols-3 gap-2">
-                        <input
-                          type="text"
-                          value={editingObraData.name}
-                          onChange={(e) => setEditingObraData({ ...editingObraData, name: e.target.value })}
-                          className="text-xs border border-slate-300 p-1.5 rounded font-bold"
-                          placeholder="Nome da Obra"
-                        />
-                        <input
-                          type="text"
-                          value={editingObraData.code}
-                          onChange={(e) => setEditingObraData({ ...editingObraData, code: e.target.value })}
-                          className="text-xs border border-slate-300 p-1.5 rounded font-mono font-bold uppercase"
-                          placeholder="Código"
-                        />
-                        <input
-                          type="text"
-                          value={editingObraData.location}
-                          onChange={(e) => setEditingObraData({ ...editingObraData, location: e.target.value })}
-                          className="text-xs border border-slate-300 p-1.5 rounded"
-                          placeholder="Cidade/Estado"
-                        />
-                      </div>
-                    ) : (
-                      <div className="space-y-1">
-                        <div className="flex items-center space-x-2">
-                          <span className="font-mono text-[10px] font-bold px-1.5 py-0.5 bg-slate-100 border border-slate-200 text-slate-800 rounded leading-none">
-                            {ob.code}
-                          </span>
-                          <h4 className="text-sm font-bold text-slate-900">{ob.name}</h4>
-                        </div>
-                        <p className="text-xs text-slate-500 font-medium">Localização: {ob.location || 'Não especificada'}</p>
-                      </div>
-                    )}
-
-                    <div className="flex items-center space-x-1.5 self-end sm:self-auto">
-                      {isEditing ? (
-                        <>
-                          <button
-                            onClick={() => handleSaveObra(ob.id)}
-                            className="bg-emerald-600 text-white p-2 rounded hover:bg-emerald-700 transition"
-                            title="Salvar Alterações"
-                          >
-                            <Check className="h-4 w-4" />
-                          </button>
-                          <button
-                            onClick={() => setEditingObraId(null)}
-                            className="bg-slate-200 text-slate-700 p-2 rounded hover:bg-slate-300 transition"
-                            title="Cancelar"
-                          >
-                            <X className="h-4 w-4" />
-                          </button>
-                        </>
-                      ) : (
-                        <>
-                          <button
-                            onClick={() => handleStartEditObra(ob)}
-                            className="p-2 text-slate-400 hover:text-slate-800 hover:bg-slate-100 rounded transition"
-                            title="Editar Obra"
-                          >
-                            <Edit2 className="h-4 w-4" />
-                          </button>
-                          <button
-                            onClick={() => handleDeleteObra(ob.id)}
-                            className="p-2 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded transition"
-                            title="Excluir Obra"
-                          >
-                            <Trash2 className="h-4 w-4" />
-                          </button>
-                        </>
-                      )}
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-        </div>
-      )}
 
       {/* TAB 2: USUARIOS */}
       {activeTab === 'usuarios' && (
@@ -508,7 +314,7 @@ export default function Maintenance({
                   value={newUsuario.name}
                   onChange={(e) => setNewUsuario({ ...newUsuario, name: e.target.value })}
                   placeholder="Nome do colaborador"
-                  className="w-full text-sm border border-slate-200 px-3 py-2.5 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#1b4324]/20 focus:border-[#1b4324]/50 focus:bg-white bg-slate-50 transition-all font-medium"
+                  className="w-full text-sm border border-slate-200 px-3 py-2.5 rounded-xl focus:outline-none focus:ring-2 focus:ring-[color:var(--brand-fg)]/20 focus:border-[color:var(--brand-fg)]/50 focus:bg-white bg-slate-50 transition-all font-medium"
                 />
               </div>
               <div>
@@ -519,7 +325,7 @@ export default function Maintenance({
                     value={newUsuario.email}
                     onChange={(e) => setNewUsuario({ ...newUsuario, email: e.target.value })}
                     placeholder="Ex: nome@aclf.com.br"
-                    className="w-full text-sm border border-slate-200 px-3 py-2.5 pl-9 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#1b4324]/20 focus:border-[#1b4324]/50 focus:bg-white bg-slate-50 transition-all font-medium"
+                    className="w-full text-sm border border-slate-200 px-3 py-2.5 pl-9 rounded-xl focus:outline-none focus:ring-2 focus:ring-[color:var(--brand-fg)]/20 focus:border-[color:var(--brand-fg)]/50 focus:bg-white bg-slate-50 transition-all font-medium"
                   />
                   <Mail className="w-4 h-4 text-slate-400 absolute left-3 top-3" />
                 </div>
@@ -552,23 +358,9 @@ export default function Maintenance({
                 </select>
               </div>
 
-              <div>
-                <label className="text-xs font-semibold text-slate-600 block mb-1.5">Obra / Filial de Lotação</label>
-                <select
-                  value={newUsuario.obraId}
-                  onChange={(e) => setNewUsuario({ ...newUsuario, obraId: e.target.value })}
-                  className="w-full text-xs border border-slate-200 p-2.5 rounded focus:outline-none focus:ring-1 focus:ring-slate-900 bg-white font-medium"
-                >
-                  <option value="">Selecione a Lotação...</option>
-                  <option value="all">SGI (Ver todas as Obras)</option>
-                  {obras.map(o => <option key={o.id} value={o.id}>{o.name} ({o.code})</option>)}
-                </select>
-                <p className="text-[10px] text-slate-400 mt-1 italic leading-tight">Nota: Usuários com Perfil SGI devem ser lotados em "Ver todas as Obras" para gerenciar o portfólio completo.</p>
-              </div>
-
               <button
                 type="submit"
-                className="cursor-pointer bg-[#1b4324] hover:bg-[#245a30] text-white w-full py-2.5 rounded-xl text-sm font-semibold flex items-center justify-center gap-1.5 shadow-sm hover:shadow transition-all pt-3"
+                className="cursor-pointer bg-[color:var(--brand)] hover:bg-[color:var(--brand-light)] text-white w-full py-2.5 rounded-xl text-sm font-semibold flex items-center justify-center gap-1.5 shadow-sm hover:shadow transition-all pt-3"
               >
                 <Plus className="h-4 w-4" />
                 <span>Cadastrar Usuário</span>
@@ -583,7 +375,6 @@ export default function Maintenance({
               {usuarios.map((usr) => {
                 const isEditing = editingUsuarioId === usr.id;
                 const profileObj = perfis.find(p => p.id === usr.perfilId);
-                const obraObj = obras.find(o => o.id === usr.obraId);
                 const userEmail = usr.email || `${usr.username}@aclf.com.br`;
                 
                 return (
@@ -636,17 +427,6 @@ export default function Maintenance({
                             {perfis.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
                           </select>
                         </div>
-                        <div className="space-y-1">
-                          <label className="text-[9px] font-bold text-slate-400 font-mono">VINCULAR À OBRA</label>
-                          <select
-                            value={editingUsuarioData.obraId}
-                            onChange={(e) => setEditingUsuarioData({ ...editingUsuarioData, obraId: e.target.value })}
-                            className="w-full text-xs border border-slate-300 p-1.5 rounded"
-                          >
-                            <option value="all">SGI (Ver todas as Obras)</option>
-                            {obras.map(o => <option key={o.id} value={o.id}>{o.name}</option>)}
-                          </select>
-                        </div>
                       </div>
                     ) : (
                       <div className="space-y-1.5">
@@ -668,8 +448,8 @@ export default function Maintenance({
                         
                         {/* Corporate Email Badge */}
                         <div className="flex items-center space-x-1.5 text-xs">
-                          <div className="inline-flex items-center space-x-1 px-2 py-0.5 rounded bg-emerald-50 border border-emerald-200 text-[#1b4324] font-medium text-[11px]">
-                            <Mail className="h-3 w-3 text-[#1b4324]" />
+                          <div className="inline-flex items-center space-x-1 px-2 py-0.5 rounded bg-emerald-50 border border-emerald-200 text-[color:var(--brand-fg)] font-medium text-[11px]">
+                            <Mail className="h-3 w-3 text-[color:var(--brand-fg)]" />
                             <span className="font-mono">{userEmail}</span>
                           </div>
                           <span className="text-[10px] text-slate-400 hidden sm:inline">• E-mail corporativo para alertas</span>
@@ -677,17 +457,12 @@ export default function Maintenance({
 
                         <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-medium pt-0.5">
                           {profileObj ? (
-                            <span className="bg-[#1b4324] text-white font-bold rounded px-1.5 py-0.5 text-[10px] leading-none uppercase tracking-wider">
+                            <span className="bg-[color:var(--brand)] text-white font-bold rounded px-1.5 py-0.5 text-[10px] leading-none uppercase tracking-wider">
                               {profileObj.name}
                             </span>
                           ) : (
                             <span className="bg-rose-50 text-rose-700 rounded px-1.5 py-0.5 text-[10px]">Sem Perfil</span>
                           )}
-                          <span className="text-slate-400">•</span>
-                          <span className="text-slate-600 flex items-center space-x-1">
-                            <Building className="h-3 w-3 inline text-slate-400" />
-                            <span>Vínculo: <strong>{usr.obraId === 'all' ? 'Ver Todas (SGI / Corporativo)' : (obraObj?.name || 'Obra Removida')}</strong></span>
-                          </span>
                         </div>
                       </div>
                     )}
@@ -751,23 +526,13 @@ export default function Maintenance({
                   value={newPerfil.name}
                   onChange={(e) => setNewPerfil({ ...newPerfil, name: e.target.value })}
                   placeholder="Ex: Auditor Líder"
-                  className="w-full text-sm border border-slate-200 px-3 py-2.5 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#1b4324]/20 focus:border-[#1b4324]/50 focus:bg-white bg-slate-50 transition-all font-medium"
+                  className="w-full text-sm border border-slate-200 px-3 py-2.5 rounded-xl focus:outline-none focus:ring-2 focus:ring-[color:var(--brand-fg)]/20 focus:border-[color:var(--brand-fg)]/50 focus:bg-white bg-slate-50 transition-all font-medium"
                 />
               </div>
 
               <div className="space-y-2 border border-slate-200 rounded p-3 bg-slate-50">
                 <span className="text-[9px] uppercase font-bold text-slate-400 block tracking-wider mb-1">Permissões de Escopo</span>
                 
-                <label className="flex items-center space-x-2 cursor-pointer py-1 select-none">
-                  <input
-                    type="checkbox"
-                    checked={newPerfil.canViewAllObras}
-                    onChange={(e) => setNewPerfil({ ...newPerfil, canViewAllObras: e.target.checked })}
-                    className="accent-slate-900"
-                  />
-                  <span className="text-xs font-semibold text-slate-700">Ver todas as obras (Escopo SGI)</span>
-                </label>
-
                 <label className="flex items-center space-x-2 cursor-pointer py-1 select-none">
                   <input
                     type="checkbox"
@@ -813,7 +578,7 @@ export default function Maintenance({
                     type="checkbox"
                     checked={newPerfil.canAccessMaintenance}
                     onChange={(e) => setNewPerfil({ ...newPerfil, canAccessMaintenance: e.target.checked })}
-                    className="accent-[#1b4324]"
+                    className="accent-[color:var(--brand)]"
                   />
                   <span className="text-xs font-semibold text-slate-700">Acessar Manutenção do Sistema</span>
                 </label>
@@ -822,7 +587,7 @@ export default function Maintenance({
                     type="checkbox"
                     checked={!!newPerfil.isSgiAdmin}
                     onChange={(e) => setNewPerfil({ ...newPerfil, isSgiAdmin: e.target.checked })}
-                    className="accent-[#1b4324]"
+                    className="accent-[color:var(--brand)]"
                   />
                   <span className="text-xs font-semibold text-slate-700">Visão Administrador SGI (vê todas as abas da Gestão de Mudança)</span>
                 </label>
@@ -830,7 +595,7 @@ export default function Maintenance({
 
               <button
                 type="submit"
-                className="cursor-pointer bg-[#1b4324] hover:bg-[#245a30] text-white w-full py-2.5 rounded-xl text-sm font-semibold flex items-center justify-center gap-1.5 shadow-sm hover:shadow transition-all"
+                className="cursor-pointer bg-[color:var(--brand)] hover:bg-[color:var(--brand-light)] text-white w-full py-2.5 rounded-xl text-sm font-semibold flex items-center justify-center gap-1.5 shadow-sm hover:shadow transition-all"
               >
                 <Plus className="h-4 w-4" />
                 <span>Criar Perfil</span>
@@ -905,16 +670,6 @@ export default function Maintenance({
                           <label className="flex items-center space-x-1.5 cursor-pointer py-0.5 select-none text-[11px]">
                             <input
                               type="checkbox"
-                              checked={!!editingPerfilData.canViewAllObras}
-                              onChange={(e) => setEditingPerfilData({ ...editingPerfilData, canViewAllObras: e.target.checked })}
-                              className="accent-slate-900"
-                            />
-                            <span className="text-slate-700 font-medium">Ver tudo (SGI)</span>
-                          </label>
-
-                          <label className="flex items-center space-x-1.5 cursor-pointer py-0.5 select-none text-[11px]">
-                            <input
-                              type="checkbox"
                               checked={!!editingPerfilData.canCreateRac}
                               onChange={(e) => setEditingPerfilData({ ...editingPerfilData, canCreateRac: e.target.checked })}
                               className="accent-slate-900"
@@ -973,10 +728,6 @@ export default function Maintenance({
                         </>
                       ) : (
                         <>
-                          <div className="flex items-center space-x-1 text-[11px] font-medium text-slate-600">
-                            <span className={`w-2 h-2 rounded-full inline-block ${pf.canViewAllObras ? 'bg-emerald-500' : 'bg-slate-300'}`} />
-                            <span>Ver Todas Obras: <strong>{pf.canViewAllObras ? 'Sim' : 'Não'}</strong></span>
-                          </div>
                           <div className="flex items-center space-x-1 text-[11px] font-medium text-slate-600">
                             <span className={`w-2 h-2 rounded-full inline-block ${pf.canCreateRac ? 'bg-emerald-500' : 'bg-slate-300'}`} />
                             <span>Criar RACs: <strong>{pf.canCreateRac ? 'Sim' : 'Não'}</strong></span>

@@ -1134,9 +1134,79 @@ export const SECTORS = [
   'TI',
   'Usina e Manutenção'
 ];
-export const ORIGINS = ['Processo', 'Auditoria Interna', 'Auditoria Externa', 'Reclamação', 'Outros'];
-export const CLASSIFICATIONS = ['Inicial', 'Recorrente', 'Reclamação de Cliente'];
-export const COMPLAINT_CONTACTS = ['Telefone', 'E-mail', 'WhatsApp', 'Reunião', 'Portal de Clientes', 'Outros'];
+
+/** Sigla de cada setor, usada no código da RAC (SIGLA_NN_ANO, ex.: FIN_01_2026) */
+export const SECTOR_SIGLAS: Record<string, string> = {
+  'Alameda dos Corais': 'AC',
+  'Belém Boulevard': 'BB',
+  'Boa Vista Boulevard': 'BVB',
+  'Comercial': 'COM',
+  'Corporativo': 'CORP',
+  'Engenharia': 'ENG',
+  'Financeiro': 'FIN',
+  'Gerência Técnica': 'GT',
+  'Gestão Estratégica': 'GE',
+  'Ilha do Retiro Boulevard': 'IRB',
+  'Legalização': 'LEG',
+  'Marketing': 'MKT',
+  'Mirante das Paineiras': 'MP',
+  'Mirante dos Corais': 'MC',
+  'Pessoas e Cultura': 'PC',
+  'Planejamento': 'PLAN',
+  'PNWS': 'PNWS',
+  'Pós Obra': 'PO',
+  'Projetos': 'PROJ',
+  'Recepção': 'REC',
+  'SGI': 'SGI',
+  'Star Concept Living': 'SCL',
+  'Suprimentos': 'SUP',
+  'TI': 'TI',
+  'Usina e Manutenção': 'UM'
+};
+
+/** Sigla do setor; para setor fora da lista, usa as iniciais das palavras (sem "de", "da", "e"...) */
+export function siglaSetor(setor: string): string {
+  const nome = (setor || '').trim();
+  if (SECTOR_SIGLAS[nome]) return SECTOR_SIGLAS[nome];
+  const iniciais = nome
+    .normalize('NFD').replace(/[̀-ͯ]/g, '')
+    .split(/\s+/)
+    .filter(p => p && !/^(d[aeo]s?|e)$/i.test(p))
+    .map(p => p[0].toUpperCase())
+    .join('');
+  return iniciais || 'RAC';
+}
+
+// Listas do FORM.07 - Registro de Análise de Causa (RAC), versão 07
+export const ORIGINS = [
+  'Ação melhoria',
+  'SST/M.A',
+  'Processo',
+  'Auditoria',
+  'Não atingimento de Metas',
+  'Planejamento de Mudança',
+  'Mapeamento de processo',
+  'Produto acabado',
+  'Planejamento Estratégico',
+  'Reclamação do cliente',
+  'Outros'
+];
+export const CLASSIFICATIONS = ['Inicial', 'Reincidente'];
+export const COMPLAINT_CONTACTS = ['Pesquisa Pós entrega', 'Pesquisa Assistência Técnica', 'Site/Redes Sociais', 'Outros'];
+export const ORIGEM_RECLAMACAO = 'Reclamação do cliente';
+
+/** Converte valores das listas antigas da RAC para as do FORM.07 v07 (só na tela; grava ao salvar) */
+export function normalizeRacListas<T extends { classification: string; origin: string }>(rac: T): T {
+  let { classification, origin } = rac;
+  if (classification === 'Recorrente') classification = 'Reincidente';
+  if (classification === 'Reclamação de Cliente') {
+    classification = 'Inicial';
+    origin = ORIGEM_RECLAMACAO;
+  }
+  if (origin === 'Auditoria Interna' || origin === 'Auditoria Externa') origin = 'Auditoria';
+  if (origin === 'Reclamação') origin = ORIGEM_RECLAMACAO;
+  return classification === rac.classification && origin === rac.origin ? rac : { ...rac, classification, origin };
+}
 export const PROCESS_LIST = ['SGI', 'Engenharia', 'Usina', 'Suprimentos', 'Produção', 'Qualidade', 'Comercial', 'Financeiro'];
 
 

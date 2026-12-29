@@ -5,7 +5,7 @@
 
 import React, { useState, useMemo } from 'react';
 import { motion } from 'motion/react';
-import { RAC, ActionPlanItem, Obra } from '../types';
+import { RAC, ActionPlanItem } from '../types';
 import {
   AlertTriangle,
   CheckCircle2,
@@ -21,7 +21,7 @@ import {
   Filter,
   ArrowLeft,
   Plus,
-  MapPin,
+  Lock,
   PartyPopper,
   BarChart3
 } from 'lucide-react';
@@ -32,9 +32,12 @@ interface DashboardProps {
   racList: RAC[];
   onSelectRac: (racId: string) => void;
   onOpenNewRac: () => void;
-  obras: Obra[];
   canCreateRac?: boolean;
   onBackToPortal?: () => void;
+  /** Administrador SGI: vê todos os setores e escolhe o filtro */
+  podeVerTodosSetores?: boolean;
+  /** Setor do usuário: os demais perfis só veem os indicadores dele */
+  setorDoUsuario?: string;
 }
 
 const STATUS = {
@@ -44,7 +47,7 @@ const STATUS = {
 };
 
 const cardBase =
-  'bg-white rounded-2xl border border-slate-200/80 shadow-[0_1px_2px_rgba(15,23,42,0.04)] transition-all duration-300 ease-out hover:shadow-md hover:border-[#1b4324]/30';
+  'bg-white rounded-2xl border border-slate-200/80 shadow-[0_1px_2px_rgba(15,23,42,0.04)] transition-all duration-300 ease-out hover:shadow-md hover:border-[color:var(--brand-fg)]/30';
 
 /** Cabeçalho padrão dos cartões */
 const CardHeader = ({
@@ -60,7 +63,7 @@ const CardHeader = ({
 }) => (
   <div className="flex items-start justify-between gap-3">
     <div className="flex items-start gap-3 min-w-0">
-      <span className="w-9 h-9 rounded-xl bg-[#1b4324]/[0.07] text-[#1b4324] flex items-center justify-center shrink-0">
+      <span className="w-9 h-9 rounded-xl bg-[color:var(--brand)]/[0.07] text-[color:var(--brand-fg)] flex items-center justify-center shrink-0">
         <Icon className="h-[18px] w-[18px]" strokeWidth={2} />
       </span>
       <div className="min-w-0">
@@ -91,7 +94,7 @@ const BarList = ({ data }: { data: { key: string; name: string; count: number; p
           </div>
           <div className="w-full bg-slate-100 h-2 rounded-full overflow-hidden">
             <motion.div
-              className="h-full rounded-full bg-[#1b4324] group-hover:bg-[#2d6a4f] transition-colors"
+              className="h-full rounded-full bg-[color:var(--brand)] group-hover:bg-[color:var(--brand-mid)] transition-colors"
               initial={{ width: 0 }}
               animate={{ width: `${(d.count / max) * 100}%` }}
               transition={{ duration: 0.7, delay: idx * 0.06, ease: 'easeOut' }}
@@ -121,9 +124,10 @@ export default function Dashboard({
   racList,
   onSelectRac,
   onOpenNewRac,
-  obras,
   canCreateRac = true,
-  onBackToPortal
+  onBackToPortal,
+  podeVerTodosSetores = false,
+  setorDoUsuario = ''
 }: DashboardProps) {
   const [selectedSector, setSelectedSector] = useState<string>('Todos');
   const [hoverSeg, setHoverSeg] = useState<keyof typeof STATUS | null>(null);
@@ -131,10 +135,15 @@ export default function Dashboard({
   // Todos os setores cadastrados da ACLF
   const sectors = useMemo(() => ['Todos', ...SECTORS], []);
 
+  // Só o administrador escolhe o setor; os demais veem apenas o próprio
+  const setorTravado = podeVerTodosSetores ? null : setorDoUsuario.trim();
+  const mesmoSetor = (a: string, b: string) => a.trim().toLocaleLowerCase('pt-BR') === b.trim().toLocaleLowerCase('pt-BR');
+
   const filteredRacs = useMemo(() => {
+    if (setorTravado !== null) return setorTravado ? racList.filter(r => mesmoSetor(r.sector || '', setorTravado)) : [];
     if (selectedSector === 'Todos') return racList;
     return racList.filter(r => r.sector === selectedSector);
-  }, [racList, selectedSector]);
+  }, [racList, selectedSector, setorTravado]);
 
   const stats = useMemo(() => {
     const total = filteredRacs.length;
@@ -149,7 +158,6 @@ export default function Dashboard({
 
     const sectorCounts: { [key: string]: number } = {};
     const originCounts: { [key: string]: number } = {};
-    const obraCounts: { [key: string]: number } = {};
 
     const pendingActionItems: { racCode: string; racId: string; item: ActionPlanItem }[] = [];
 
@@ -160,9 +168,9 @@ export default function Dashboard({
 
       sectorCounts[rac.sector] = (sectorCounts[rac.sector] || 0) + 1;
       originCounts[rac.origin] = (originCounts[rac.origin] || 0) + 1;
-      if (rac.obraId) obraCounts[rac.obraId] = (obraCounts[rac.obraId] || 0) + 1;
 
       rac.actionPlan.forEach(action => {
+        if (action.status === 'Cancelada') return; // ação cancelada não entra nos indicadores
         totalActions++;
         if (action.status === 'Concluída') completedActions++;
         else if (action.status === 'Em Andamento') {
@@ -195,7 +203,6 @@ export default function Dashboard({
       overdueCount,
       sectorCounts,
       originCounts,
-      obraCounts,
       pendingActionList: pendingActionItems.slice(0, 5)
     };
   }, [filteredRacs]);
@@ -212,10 +219,6 @@ export default function Dashboard({
 
   const sectorBreakdownData = useMemo(() => toBars(stats.sectorCounts), [stats]);
   const originBreakdownData = useMemo(() => toBars(stats.originCounts), [stats]);
-  const obraBreakdownData = useMemo(
-    () => toBars(stats.obraCounts, id => obras.find(o => o.id === id)?.name || id),
-    [stats, obras]
-  );
 
   // ---------- KPIs ----------
   const kpis = [
@@ -299,7 +302,17 @@ export default function Dashboard({
         onBack={onBackToPortal}
         actions={
           <>
-            <label className="flex items-center gap-2 bg-white pl-3 pr-1 py-1 border border-slate-200 rounded-xl shadow-[0_1px_2px_rgba(15,23,42,0.04)] hover:border-[#1b4324]/40 transition-colors">
+            {setorTravado !== null ? (
+              <span
+                className="flex items-center gap-2 bg-white px-3 py-2 border border-slate-200 rounded-xl text-sm shadow-[0_1px_2px_rgba(15,23,42,0.04)]"
+                title="Você vê os indicadores do seu setor. Só o administrador SGI vê todos."
+              >
+                <Lock className="h-3.5 w-3.5 text-slate-400" />
+                <span className="text-xs font-semibold text-slate-500">Setor</span>
+                <span className="font-semibold text-slate-800">{setorTravado || 'Não informado'}</span>
+              </span>
+            ) : (
+            <label className="flex items-center gap-2 bg-white pl-3 pr-1 py-1 border border-slate-200 rounded-xl shadow-[0_1px_2px_rgba(15,23,42,0.04)] hover:border-[color:var(--brand-fg)]/40 transition-colors">
               <Filter className="h-3.5 w-3.5 text-slate-400" />
               <span className="text-xs font-semibold text-slate-500 whitespace-nowrap">Setor</span>
               <select
@@ -313,9 +326,16 @@ export default function Dashboard({
                 ))}
               </select>
             </label>
+            )}
           </>
         }
       />
+
+      {setorTravado === '' && (
+        <div className="bg-amber-50 ring-1 ring-amber-200 text-amber-900 rounded-xl px-4 py-3 text-sm">
+          Seu usuário ainda não tem setor cadastrado, por isso o Dashboard está vazio. Peça à equipe de SGI para informar o seu setor em Manutenção.
+        </div>
+      )}
 
       {/* ---------- KPIs ---------- */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4" id="kpi-grid">
@@ -327,10 +347,10 @@ export default function Dashboard({
             transition={{ duration: 0.35, delay: i * 0.05 }}
             className={`${cardBase} hover:-translate-y-0.5 p-5 relative overflow-hidden group`}
           >
-            <div className="absolute -right-6 -top-6 w-24 h-24 rounded-full bg-[#1b4324]/[0.04] group-hover:bg-[#1b4324]/[0.07] transition-colors" />
+            <div className="absolute -right-6 -top-6 w-24 h-24 rounded-full bg-[color:var(--brand)]/[0.04] group-hover:bg-[color:var(--brand)]/[0.07] transition-colors" />
             <div className="relative flex items-center justify-between">
               <span className="text-xs font-semibold text-slate-500">{k.label}</span>
-              <span className="w-8 h-8 rounded-lg bg-[#1b4324]/[0.07] text-[#1b4324] flex items-center justify-center">
+              <span className="w-8 h-8 rounded-lg bg-[color:var(--brand)]/[0.07] text-[color:var(--brand-fg)] flex items-center justify-center">
                 <k.icon className="h-4 w-4" strokeWidth={2.1} />
               </span>
             </div>
@@ -340,7 +360,7 @@ export default function Dashboard({
             {k.progress !== undefined && (
               <div className="relative w-full bg-slate-100 h-1.5 rounded-full mt-3 overflow-hidden">
                 <motion.div
-                  className="h-full rounded-full bg-gradient-to-r from-[#2d6a4f] to-[#1b4324]"
+                  className="h-full rounded-full bg-gradient-to-r from-[color:var(--brand-mid)] to-[color:var(--brand)]"
                   initial={{ width: 0 }}
                   animate={{ width: `${k.progress}%` }}
                   transition={{ duration: 0.9, ease: 'easeOut' }}
@@ -353,7 +373,7 @@ export default function Dashboard({
       </div>
 
       {/* ---------- Distribuições ---------- */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4" id="dashboard-charts-row">
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-4" id="dashboard-charts-row">
         {/* Eficácia (donut) */}
         <div className={`${cardBase} p-5 flex flex-col`}>
           <CardHeader icon={FileCheck2} title="Eficácia das Ações" subtitle="Verificado pelo time da qualidade" />
@@ -427,11 +447,6 @@ export default function Dashboard({
           <CardHeader icon={TrendingUp} title="Origem do Problema" subtitle="Fatores que desencadearam a RAC" />
           <BarList data={originBreakdownData} />
         </div>
-
-        <div className={`${cardBase} p-5 flex flex-col gap-5`}>
-          <CardHeader icon={MapPin} title="Por Obra / Filial" subtitle="Ocorrências por unidade" />
-          <BarList data={obraBreakdownData} />
-        </div>
       </div>
 
       {/* ---------- Prazos + Fluxo ---------- */}
@@ -450,7 +465,7 @@ export default function Dashboard({
 
           {stats.pendingActionList.length === 0 ? (
             <div className="flex flex-col items-center justify-center py-10 text-slate-400 text-sm gap-2">
-              <PartyPopper className="h-8 w-8 text-[#1b4324]/40" />
+              <PartyPopper className="h-8 w-8 text-[color:var(--brand-fg)]/40" />
               Nenhuma ação pendente neste filtro. Parabéns!
             </div>
           ) : (
@@ -462,12 +477,12 @@ export default function Dashboard({
                     type="button"
                     key={item.id}
                     onClick={() => onSelectRac(racId)}
-                    className="group w-full text-left flex items-center gap-3 rounded-xl border border-slate-100 hover:border-[#1b4324]/30 hover:bg-slate-50/70 pl-0 pr-3 py-2.5 transition-all cursor-pointer overflow-hidden"
+                    className="group w-full text-left flex items-center gap-3 rounded-xl border border-slate-100 hover:border-[color:var(--brand-fg)]/30 hover:bg-slate-50/70 pl-0 pr-3 py-2.5 transition-all cursor-pointer overflow-hidden"
                   >
                     <span className={`self-stretch w-1 rounded-r-full ${dl.bar}`} />
                     <div className="min-w-0 flex-1 space-y-1">
                       <div className="flex items-center gap-2">
-                        <span className="text-[11px] font-mono font-bold text-[#1b4324] bg-[#1b4324]/[0.07] px-1.5 py-0.5 rounded-md">
+                        <span className="text-[11px] font-mono font-bold text-[color:var(--brand-fg)] bg-[color:var(--brand)]/[0.07] px-1.5 py-0.5 rounded-md">
                           {racCode}
                         </span>
                         <span
@@ -487,7 +502,7 @@ export default function Dashboard({
                       </div>
                     </div>
                     <span className={`shrink-0 text-[11px] font-bold px-2 py-1 rounded-lg whitespace-nowrap ${dl.cls}`}>{dl.label}</span>
-                    <ChevronRight className="h-4 w-4 text-slate-300 group-hover:text-[#1b4324] group-hover:translate-x-0.5 transition-all shrink-0" />
+                    <ChevronRight className="h-4 w-4 text-slate-300 group-hover:text-[color:var(--brand-fg)] group-hover:translate-x-0.5 transition-all shrink-0" />
                   </button>
                 );
               })}
@@ -496,7 +511,7 @@ export default function Dashboard({
         </div>
 
         {/* Fluxo RAC */}
-        <div className="relative overflow-hidden rounded-2xl p-5 text-white shadow-sm bg-gradient-to-br from-[#1f4d2a] via-[#1b4324] to-[#12301a] flex flex-col">
+        <div className="relative overflow-hidden rounded-2xl p-5 text-white shadow-sm bg-gradient-to-br from-[color:var(--brand-mid2)] via-[color:var(--brand)] to-[color:var(--brand-dark)] flex flex-col">
           <div className="absolute -top-16 -right-16 w-48 h-48 rounded-full bg-[#97B861]/20 blur-3xl" />
           <div className="absolute -bottom-20 -left-10 w-40 h-40 rounded-full bg-[#5E8545]/25 blur-3xl" />
 
@@ -520,7 +535,7 @@ export default function Dashboard({
                 ['Plano de Ação & Eficácia', 'Ações com responsável e prazo; avalie o resultado.']
               ].map(([title, desc], i) => (
                 <li key={title} className="relative flex items-start gap-3">
-                  <span className="relative z-10 w-6 h-6 rounded-full bg-[#12301a] ring-1 ring-[#97B861]/50 text-[#c9e3a0] flex items-center justify-center font-bold text-[11px] shrink-0">
+                  <span className="relative z-10 w-6 h-6 rounded-full bg-[color:var(--brand-dark)] ring-1 ring-[#97B861]/50 text-[#c9e3a0] flex items-center justify-center font-bold text-[11px] shrink-0">
                     {i + 1}
                   </span>
                   <div className="pt-0.5">

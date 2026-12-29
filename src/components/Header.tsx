@@ -12,9 +12,11 @@ import {
   SquarePen,
   AlertTriangle,
   RefreshCw,
-  Layers,
+  ListChecks,
   PanelLeft,
   Menu,
+  Moon,
+  Sun,
   X
 } from 'lucide-react';
 import { AnimatePresence, MotionConfig, motion } from 'motion/react';
@@ -22,7 +24,7 @@ import { Usuario } from '../types';
 import { Avatar } from './UserSettings';
 import logoImg from '../../img/logo_aclf_horizontal_cor.png';
 
-type TabId = 'portal' | 'dashboard' | 'list' | 'maintenance' | 'settings';
+type TabId = 'portal' | 'dashboard' | 'list' | 'maintenance' | 'settings' | 'planos';
 
 interface HeaderProps {
   activeTab: TabId;
@@ -33,8 +35,10 @@ interface HeaderProps {
   hasMaintenanceAccess: boolean;
   onLogout: () => void;
   canCreateRac: boolean;
-  activeSgiView?: 'hub' | 'mudanca' | 'mapeamento' | null;
-  onOpenSgi?: (target: 'mudanca' | 'mapeamento') => void;
+  activeSgiView?: 'hub' | 'mudanca' | null;
+  onOpenSgi?: (target: 'mudanca') => void;
+  tema: 'claro' | 'escuro';
+  onAlternarTema: () => void;
 }
 
 /**
@@ -52,7 +56,9 @@ export default function Header({
   onLogout,
   canCreateRac,
   activeSgiView,
-  onOpenSgi
+  onOpenSgi,
+  tema,
+  onAlternarTema
 }: HeaderProps) {
   const [collapsed, setCollapsed] = useState<boolean>(() => {
     try {
@@ -127,14 +133,14 @@ export default function Header({
         isCollapsed ? 'w-10 h-10 justify-center mx-auto' : 'w-full h-9 gap-2.5 px-2.5'
       } ${
         highlight
-          ? 'text-[#1b4324] font-semibold hover:bg-[#1b4324]/[0.08]'
+          ? 'text-[color:var(--brand-fg)] font-semibold hover:bg-[color:var(--brand)]/[0.08]'
           : active
-          ? 'bg-[#1b4324]/[0.08] text-[#1b4324] font-semibold'
+          ? 'bg-[color:var(--brand)]/[0.08] text-[color:var(--brand-fg)] font-semibold'
           : 'text-slate-800 hover:bg-slate-200/60'
       }`}
     >
       {highlight ? (
-        <span className="w-[22px] h-[22px] -ml-0.5 rounded-md bg-[#1b4324] text-white flex items-center justify-center shrink-0">
+        <span className="w-[22px] h-[22px] -ml-0.5 rounded-md bg-[color:var(--brand)] text-white flex items-center justify-center shrink-0">
           <Icon className="h-3.5 w-3.5" strokeWidth={2.25} />
         </span>
       ) : (
@@ -164,7 +170,7 @@ export default function Header({
                   className="absolute inset-y-0 left-4 flex items-center cursor-pointer origin-left"
                   title="Ir para o Menu Inicial"
                 >
-                  <img src={logoImg} alt="Grupo ACLF Empreendimentos" className="h-7 w-auto max-w-none object-contain" />
+                  <img src={logoImg} alt="Grupo ACLF Empreendimentos" className="logo-marca h-7 w-auto max-w-none object-contain" />
                 </motion.button>
               )}
             </AnimatePresence>
@@ -206,17 +212,7 @@ export default function Header({
           }}
           isCollapsed={isCollapsed}
         />
-        <Item
-          id="nav-mapeamento"
-          label="Mapeamento de Processo"
-          icon={Layers}
-          active={activeSgiView === 'mapeamento'}
-          onClick={() => {
-            onOpenSgi?.('mapeamento');
-            setMobileOpen(false);
-          }}
-          isCollapsed={isCollapsed}
-        />
+        <Item id="nav-planos" label="Planos de Ação" icon={ListChecks} active={activeTab === 'planos'} onClick={() => navigate('planos')} isCollapsed={isCollapsed} />
         {hasMaintenanceAccess && (
           <Item
             id="nav-maintenance"
@@ -242,12 +238,21 @@ export default function Header({
         )}
       </nav>
 
-      {/* Rodapé: usuário + sair */}
+      {/* Rodapé: tema + usuário + sair */}
       <div className={`shrink-0 border-t border-slate-200/80 p-2 ${isCollapsed ? 'flex flex-col items-center gap-1' : ''}`}>
+        <div className={isCollapsed ? '' : 'mb-1'}>
+          <Item
+            id="header-tema-btn"
+            label={tema === 'escuro' ? 'Modo claro' : 'Modo escuro'}
+            icon={tema === 'escuro' ? Sun : Moon}
+            onClick={onAlternarTema}
+            isCollapsed={isCollapsed}
+          />
+        </div>
         {isCollapsed && <Item id="header-logout-btn" label="Sair" icon={LogOut} onClick={onLogout} isCollapsed />}
         <div
           className={`group relative flex items-center rounded-lg transition-colors ${
-            activeTab === 'settings' ? 'bg-[#1b4324]/[0.08]' : 'hover:bg-slate-200/60'
+            activeTab === 'settings' ? 'bg-[color:var(--brand)]/[0.08]' : 'hover:bg-slate-200/60'
           } ${isCollapsed ? 'w-10 h-10 justify-center' : 'gap-2.5 px-2 py-2'}`}
         >
           {/* Clicar na foto/nome abre as Configurações */}
@@ -296,7 +301,7 @@ export default function Header({
         >
           <Menu className="h-5 w-5" />
         </button>
-        <img src={logoImg} alt="Grupo ACLF" className="h-7 w-auto object-contain" />
+        <img src={logoImg} alt="Grupo ACLF" className="logo-marca h-7 w-auto object-contain" />
         <div className="w-9" />
       </div>
 

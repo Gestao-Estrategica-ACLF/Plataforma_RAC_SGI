@@ -7,8 +7,10 @@ export interface ActionPlanItem {
   id: string;
   action: string;
   responsible: string;
+  /** E-mail do responsável pela ação (opcional) */
+  responsibleEmail?: string;
   deadline: string;
-  status: 'Pendente' | 'Em Andamento' | 'Concluída';
+  status: 'Pendente' | 'Em Andamento' | 'Concluída' | 'Cancelada';
   evidence: string;
 }
 
@@ -19,20 +21,22 @@ export interface WhyAnalysis {
 
 export interface RAC {
   id: string;
-  controlCode: string; // Ex: 001/2026
+  controlCode: string; // Ex: FIN_01_2026
   formIdentification: string; // FORM.07
   version: string; // 06
   emissionDate: string; // 02/01/2025
   createdAt: string; // Data de Abertura (21/01/2026)
   openedBy: string; // Responsável pela Abertura (Jéssica)
-  obraId: string; // ID da Obra vinculada
-  obraName?: string; // Nome descritivo da Obra
+  /** Legado: a RAC não é mais vinculada a uma obra (o setor identifica a origem) */
+  obraId?: string;
+  obraName?: string;
 
   // Identificação do Problema
   sector: string; // Processo/Setor
   location: string; // Local
-  classification: 'Inicial' | 'Recorrente' | 'Reclamação de Cliente';
-  origin: 'Processo' | 'Auditoria Interna' | 'Auditoria Externa' | 'Reclamação' | 'Outros';
+  /** Listas do FORM.07 v07: ver CLASSIFICATIONS e ORIGINS em mockData */
+  classification: string;
+  origin: string;
   originOtherDetails?: string; // Em caso de Outros (Descrever)
   customerComplaintContactForm?: string; // Forma de contato em caso de Reclamação
   
@@ -75,6 +79,9 @@ export interface RAC {
   verifierName?: string;
   verifierRole?: string;
   verificationDate?: string;
+
+  /** Registro trazido de um documento feito fora da aplicação (Importar documento) */
+  importado?: boolean;
 }
 
 export interface Obra {

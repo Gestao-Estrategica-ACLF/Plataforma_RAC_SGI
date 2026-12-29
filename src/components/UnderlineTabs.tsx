@@ -45,7 +45,7 @@ export default function UnderlineTabs<T extends string>({
             aria-selected={isActive}
             onClick={() => onChange(tab.id)}
             className={`relative whitespace-nowrap px-4 pt-2 pb-3 flex items-center gap-2 text-sm font-semibold transition-colors cursor-pointer ${
-              isActive ? 'text-[#1b4324]' : 'text-slate-500 hover:text-slate-800'
+              isActive ? 'text-[color:var(--brand-fg)]' : 'text-slate-500 hover:text-slate-800'
             }`}
           >
             {Icon && <Icon className="h-4 w-4 shrink-0" />}
@@ -53,7 +53,7 @@ export default function UnderlineTabs<T extends string>({
             {isActive && (
               <motion.span
                 layoutId={layoutId}
-                className="absolute left-0 right-0 -bottom-px h-[3px] rounded-full bg-[#1b4324]"
+                className="absolute left-0 right-0 -bottom-px h-[3px] rounded-full bg-[color:var(--brand)]"
                 transition={{ type: 'spring', stiffness: 380, damping: 32 }}
               />
             )}

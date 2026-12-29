@@ -6,17 +6,16 @@ import { Usuario } from '../types';
 interface UserSettingsProps {
   currentUser: Usuario;
   profileName: string;
-  obraName: string;
   onBack: () => void;
   onSaveProfile: (dados: { nome: string; avatar: string | null }) => Promise<void>;
   onSendPasswordReset: () => Promise<void>;
 }
 
 const inputCls =
-  'w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-[#1b4324]/15 focus:border-[#1b4324] disabled:bg-slate-50 disabled:text-slate-500 transition-colors';
+  'w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-[color:var(--brand-fg)]/15 focus:border-[color:var(--brand-fg)] disabled:bg-slate-50 disabled:text-slate-500 transition-colors';
 const card = 'bg-white border border-slate-200/80 rounded-2xl shadow-[0_1px_2px_rgba(15,23,42,0.04)]';
 const btnPrimary =
-  'inline-flex items-center justify-center gap-2 bg-[#1b4324] hover:bg-[#245a30] disabled:opacity-60 disabled:cursor-wait text-white text-sm font-semibold px-4 py-2.5 rounded-xl shadow-sm cursor-pointer transition-colors';
+  'inline-flex items-center justify-center gap-2 bg-[color:var(--brand)] hover:bg-[color:var(--brand-light)] disabled:opacity-60 disabled:cursor-wait text-white text-sm font-semibold px-4 py-2.5 rounded-xl shadow-sm cursor-pointer transition-colors';
 
 export const initialsOf = (name: string) =>
   name
@@ -34,7 +33,7 @@ export function Avatar({ user, size = 32, className = '' }: { user: Pick<Usuario
   ) : (
     <span
       style={{ width: size, height: size, fontSize: Math.max(10, size * 0.36) }}
-      className={`rounded-full bg-[#1b4324] text-white font-black flex items-center justify-center shrink-0 ${className}`}
+      className={`rounded-full bg-[color:var(--brand)] text-white font-black flex items-center justify-center shrink-0 ${className}`}
     >
       {initialsOf(user.name)}
     </span>
@@ -76,7 +75,7 @@ const Label = ({ children }: { children: React.ReactNode }) => (
   <span className="block text-xs font-bold uppercase tracking-wide text-slate-600 mb-1.5">{children}</span>
 );
 
-export default function UserSettings({ currentUser, profileName, obraName, onBack, onSaveProfile, onSendPasswordReset }: UserSettingsProps) {
+export default function UserSettings({ currentUser, profileName, onBack, onSaveProfile, onSendPasswordReset }: UserSettingsProps) {
   // ---------- Perfil ----------
   const [nome, setNome] = useState(currentUser.name);
   const [avatar, setAvatar] = useState<string | null>(currentUser.avatar || null);
@@ -159,7 +158,7 @@ export default function UserSettings({ currentUser, profileName, obraName, onBac
               <button
                 type="button"
                 onClick={() => fileRef.current?.click()}
-                className="absolute -bottom-1 -right-1 w-8 h-8 rounded-full bg-white border border-slate-200 shadow flex items-center justify-center text-slate-600 hover:text-[#1b4324] cursor-pointer"
+                className="absolute -bottom-1 -right-1 w-8 h-8 rounded-full bg-white border border-slate-200 shadow flex items-center justify-center text-slate-600 hover:text-[color:var(--brand-fg)] cursor-pointer"
                 aria-label="Trocar foto"
                 title="Trocar foto"
               >
@@ -171,7 +170,7 @@ export default function UserSettings({ currentUser, profileName, obraName, onBac
                 <button
                   type="button"
                   onClick={() => fileRef.current?.click()}
-                  className="text-sm font-semibold px-3.5 py-2 rounded-xl border border-slate-200 hover:border-[#1b4324]/40 hover:text-[#1b4324] cursor-pointer transition-colors"
+                  className="text-sm font-semibold px-3.5 py-2 rounded-xl border border-slate-200 hover:border-[color:var(--brand-fg)]/40 hover:text-[color:var(--brand-fg)] cursor-pointer transition-colors"
                 >
                   {avatar ? 'Trocar foto' : 'Colocar foto'}
                 </button>
@@ -223,21 +222,17 @@ export default function UserSettings({ currentUser, profileName, obraName, onBac
               <dt className="text-xs font-bold uppercase tracking-wide text-slate-500">Perfil</dt>
               <dd className="font-semibold text-slate-900">{profileName}</dd>
             </div>
-            <div>
-              <dt className="text-xs font-bold uppercase tracking-wide text-slate-500">Obras</dt>
-              <dd className="font-semibold text-slate-900">{obraName}</dd>
-            </div>
           </dl>
           <p className="text-[11px] text-slate-400 leading-relaxed flex gap-1.5">
             <Lock className="h-3.5 w-3.5 shrink-0 mt-px" />
-            Para trocar o e-mail, o setor, o perfil ou as obras, fale com a equipe de SGI.
+            Para trocar o e-mail, o setor ou o perfil, fale com a equipe de SGI.
           </p>
         </div>
 
         {/* ---------- Senha ---------- */}
         <section className={`${card} p-6 space-y-5 lg:col-span-2`}>
           <div className="flex items-start gap-3">
-            <span className="w-9 h-9 rounded-xl bg-[#1b4324]/[0.07] text-[#1b4324] flex items-center justify-center shrink-0">
+            <span className="w-9 h-9 rounded-xl bg-[color:var(--brand)]/[0.07] text-[color:var(--brand-fg)] flex items-center justify-center shrink-0">
               <KeyRound className="h-[18px] w-[18px]" />
             </span>
             <div>

@@ -6,6 +6,7 @@ import { jsPDF } from 'jspdf';
 import autoTable, { type CellInput, type RowInput, type UserOptions } from 'jspdf-autotable';
 import type { MocFormData } from '../data/mockSgiModules';
 import { ORIGENS } from '../components/MocForm';
+import { MARCADOR_DADOS_PDF, paraBase64 } from './importacao/comum';
 import logoUrl from '../../img/logo_aclf_horizontal_cor.png';
 
 const LEFT = 15;
@@ -304,7 +305,11 @@ export async function createMocPdf(data: MocFormData): Promise<jsPDF> {
     doc.setPage(p);
     drawHeader(doc, logo, p, total);
   }
-  doc.setProperties({ title: `FORM.92 - Gestão de Mudanças - ${clean(data.titulo)}` });
+  // Cópia dos dados dentro do PDF: permite reimportar o documento com todos os campos exatos
+  doc.setProperties({
+    title: `FORM.92 - Gestão de Mudanças - ${clean(data.titulo)}`,
+    subject: MARCADOR_DADOS_PDF + paraBase64(JSON.stringify(data))
+  });
   return doc;
 }
 

@@ -32,6 +32,7 @@ import {
 import { EmailConfig, RAC } from '../types';
 import { DEFAULT_EMAIL_CONFIG, getStoredEmailConfig, saveStoredEmailConfig } from '../data/emailConfig';
 import UnderlineTabs from './UnderlineTabs';
+import { confirmar } from '../lib/dialogo';
 
 export interface TestEmailReceipt {
   messageId: string;
@@ -73,15 +74,13 @@ export default function EmailConfigTab({ onShowFeedback, sampleRac }: EmailConfi
   // Sample data to populate live preview if none passed
   const racPreviewData: RAC = sampleRac || {
     id: 'sample-preview',
-    controlCode: '042/2026',
+    controlCode: 'ENG_04_2026',
     formIdentification: 'FORM.07',
     version: '06',
     emissionDate: '02/01/2025',
     createdAt: new Date().toLocaleDateString('pt-BR'),
     openedBy: 'Jéssica SGI',
-    obraId: 'obra-bb',
-    obraName: 'Belém Boulevard',
-    sector: 'Alvenaria Estrutural',
+    sector: 'Engenharia',
     location: 'Torre B - 14º Pavimento',
     classification: 'Inicial',
     origin: 'Processo',
@@ -135,8 +134,8 @@ export default function EmailConfigTab({ onShowFeedback, sampleRac }: EmailConfi
     setTimeout(() => setSavedSuccess(false), 3500);
   };
 
-  const handleResetToDefault = () => {
-    if (confirm('Deseja restaurar as configurações e o layout de e-mail para a sugestão padrão do SGI?')) {
+  const handleResetToDefault = async () => {
+    if (await confirmar('As configurações e o layout do e-mail voltarão para o padrão sugerido pelo SGI.', { titulo: 'Restaurar padrão?', botao: 'Restaurar' })) {
       setConfig({ ...DEFAULT_EMAIL_CONFIG });
       saveStoredEmailConfig(DEFAULT_EMAIL_CONFIG);
       if (onShowFeedback) {
@@ -184,7 +183,7 @@ export default function EmailConfigTab({ onShowFeedback, sampleRac }: EmailConfi
   // Generate resolved subject
   const resolvedSubject = config.subjectTemplate
     .replace('{controlCode}', racPreviewData.controlCode)
-    .replace('{obraName}', racPreviewData.obraName || 'Belém Boulevard')
+    .replace('{obraName}', racPreviewData.sector) // modelos antigos: {obraName} vira o setor
     .replace('{sector}', racPreviewData.sector)
     .replace('{classification}', racPreviewData.classification);
 
@@ -338,7 +337,7 @@ export default function EmailConfigTab({ onShowFeedback, sampleRac }: EmailConfi
     <tr>
       <td style="padding: 28px;">
         <h2 style="margin: 0 0 16px 0; color: #0f172a; font-size: 18px; font-weight: 800;">
-          RAC Nº ${racPreviewData.controlCode} - ${racPreviewData.obraName}
+          RAC Nº ${racPreviewData.controlCode} - ${racPreviewData.sector}
         </h2>
         
         <p style="margin: 0 0 20px 0; font-size: 14px; line-height: 1.6; color: #334155; white-space: pre-line;">
@@ -347,10 +346,6 @@ ${config.introMessage}
 
         <!-- TABELA DE RESUMO -->
         <table width="100%" style="margin-bottom: 20px; border-collapse: collapse; font-size: 13px; background-color: #f8fafc; border-radius: 6px; border: 1px solid #e2e8f0;">
-          <tr>
-            <td style="padding: 10px 14px; border-bottom: 1px solid #e2e8f0; font-weight: 700; color: #475569; width: 35%;">Obra / Filial:</td>
-            <td style="padding: 10px 14px; border-bottom: 1px solid #e2e8f0; color: #0f172a; font-weight: 600;">${racPreviewData.obraName}</td>
-          </tr>
           <tr>
             <td style="padding: 10px 14px; border-bottom: 1px solid #e2e8f0; font-weight: 700; color: #475569;">Setor / Processo:</td>
             <td style="padding: 10px 14px; border-bottom: 1px solid #e2e8f0; color: #0f172a;">${racPreviewData.sector} (${racPreviewData.location})</td>
@@ -401,7 +396,7 @@ ${config.introMessage}
         <!-- BOTÃO DE ACESSO AO SISTEMA SGI -->
         <div style="text-align: center; margin: 30px 0 10px 0;">
           <a href="#" style="background-color: #1b4324; color: #ffffff; text-decoration: none; padding: 12px 26px; font-size: 13px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.5px; border-radius: 6px; display: inline-block;">
-            Acessar Documento no Portal SGI
+            Acessar Documento no SGIntegra
           </a>
         </div>
       </td>
@@ -423,7 +418,7 @@ ${config.introMessage}
       {/* Top Banner and Actions */}
       <div className="bg-white border border-slate-200 rounded-xl p-6 shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
-          <div className="flex items-center space-x-2 text-xs font-bold text-[#1b4324] uppercase tracking-wider">
+          <div className="flex items-center space-x-2 text-xs font-bold text-[color:var(--brand-fg)] uppercase tracking-wider">
             <Mail className="h-4 w-4" />
             <span>Notificações Automáticas de RAC por E-mail</span>
           </div>
@@ -440,10 +435,10 @@ ${config.introMessage}
             id="btn-header-test-email"
             type="button"
             onClick={() => handleOpenTestModal()}
-            className="px-3.5 py-2 text-xs font-bold text-[#1b4324] bg-emerald-50 hover:bg-emerald-100 border border-emerald-300 rounded-lg flex items-center space-x-1.5 transition-all cursor-pointer shadow-2xs hover:shadow-xs"
+            className="px-3.5 py-2 text-xs font-bold text-[color:var(--brand-fg)] bg-emerald-50 hover:bg-emerald-100 border border-emerald-300 rounded-lg flex items-center space-x-1.5 transition-all cursor-pointer shadow-2xs hover:shadow-xs"
             title="Disparar e-mail de teste para validar servidor e layout"
           >
-            <Send className="h-3.5 w-3.5 text-[#1b4324]" />
+            <Send className="h-3.5 w-3.5 text-[color:var(--brand-fg)]" />
             <span>Disparar E-mail Teste</span>
           </button>
 
@@ -460,7 +455,7 @@ ${config.introMessage}
           <button
             type="button"
             onClick={handleSave}
-            className="px-4 py-2 text-xs font-bold text-white bg-[#1b4324] hover:bg-[#15341c] rounded-lg flex items-center space-x-1.5 shadow-sm transition-all cursor-pointer"
+            className="px-4 py-2 text-xs font-bold text-white bg-[color:var(--brand)] hover:bg-[color:var(--brand-hover)] rounded-lg flex items-center space-x-1.5 shadow-sm transition-all cursor-pointer"
           >
             <Save className="h-3.5 w-3.5" />
             <span>Salvar Configurações</span>
@@ -497,12 +492,12 @@ ${config.introMessage}
             <div className="bg-white border border-slate-200 rounded-xl p-5 shadow-xs space-y-4">
               <div className="flex items-center justify-between border-b border-slate-100 pb-3">
                 <div className="flex items-center space-x-2">
-                  <ImageIcon className="h-4 w-4 text-[#1b4324]" />
+                  <ImageIcon className="h-4 w-4 text-[color:var(--brand-fg)]" />
                   <h3 className="text-xs font-extrabold uppercase tracking-wider text-slate-900">
                     Cabeçalho do E-mail & Logomarca da Empresa
                   </h3>
                 </div>
-                <span className="text-[10px] bg-emerald-50 text-[#1b4324] font-bold px-2 py-0.5 rounded border border-emerald-200">
+                <span className="text-[10px] bg-emerald-50 text-[color:var(--brand-fg)] font-bold px-2 py-0.5 rounded border border-emerald-200">
                   Conforme Imagem Oficial
                 </span>
               </div>
@@ -532,7 +527,7 @@ ${config.introMessage}
                     <button
                       type="button"
                       onClick={() => fileInputRef.current?.click()}
-                      className="text-xs font-bold text-[#1b4324] bg-emerald-50 hover:bg-emerald-100 px-3 py-1.5 rounded border border-emerald-200 flex items-center space-x-1.5 cursor-pointer"
+                      className="text-xs font-bold text-[color:var(--brand-fg)] bg-emerald-50 hover:bg-emerald-100 px-3 py-1.5 rounded border border-emerald-200 flex items-center space-x-1.5 cursor-pointer"
                     >
                       <Upload className="h-3.5 w-3.5" />
                       <span>Alterar Imagem do Cabeçalho</span>
@@ -557,7 +552,7 @@ ${config.introMessage}
                       type="text"
                       value={config.headerTitle}
                       onChange={(e) => setConfig({ ...config, headerTitle: e.target.value })}
-                      className="w-full mt-1 border border-slate-300 rounded px-3 py-1.5 text-xs text-slate-800 font-bold focus:ring-1 focus:ring-[#1b4324]"
+                      className="w-full mt-1 border border-slate-300 rounded px-3 py-1.5 text-xs text-slate-800 font-bold focus:ring-1 focus:ring-[color:var(--brand-fg)]"
                     />
                   </div>
                   <div>
@@ -566,7 +561,7 @@ ${config.introMessage}
                       type="text"
                       value={config.headerSubtitle}
                       onChange={(e) => setConfig({ ...config, headerSubtitle: e.target.value })}
-                      className="w-full mt-1 border border-slate-300 rounded px-3 py-1.5 text-xs text-slate-800 font-bold focus:ring-1 focus:ring-[#1b4324]"
+                      className="w-full mt-1 border border-slate-300 rounded px-3 py-1.5 text-xs text-slate-800 font-bold focus:ring-1 focus:ring-[color:var(--brand-fg)]"
                     />
                   </div>
                 </div>
@@ -576,7 +571,7 @@ ${config.introMessage}
             {/* Subject and Introduction Message */}
             <div className="bg-white border border-slate-200 rounded-xl p-5 shadow-xs space-y-4">
               <div className="flex items-center space-x-2 border-b border-slate-100 pb-3">
-                <Type className="h-4 w-4 text-[#1b4324]" />
+                <Type className="h-4 w-4 text-[color:var(--brand-fg)]" />
                 <h3 className="text-xs font-extrabold uppercase tracking-wider text-slate-900">
                   Assunto & Mensagem Introdutória
                 </h3>
@@ -590,13 +585,12 @@ ${config.introMessage}
                   type="text"
                   value={config.subjectTemplate}
                   onChange={(e) => setConfig({ ...config, subjectTemplate: e.target.value })}
-                  className="w-full mt-1 border border-slate-300 rounded px-3 py-2 text-xs text-slate-900 font-medium focus:ring-1 focus:ring-[#1b4324]"
+                  className="w-full mt-1 border border-slate-300 rounded px-3 py-2 text-xs text-slate-900 font-medium focus:ring-1 focus:ring-[color:var(--brand-fg)]"
                 />
                 <div className="flex flex-wrap gap-1.5 mt-2">
                   <span className="text-[10px] text-slate-400 self-center">Inserir tag:</span>
                   {[
                     { tag: '{controlCode}', label: 'Nº RAC' },
-                    { tag: '{obraName}', label: 'Nome da Obra' },
                     { tag: '{sector}', label: 'Setor' },
                     { tag: '{classification}', label: 'Classificação' }
                   ].map(item => (
@@ -620,7 +614,7 @@ ${config.introMessage}
                   rows={4}
                   value={config.introMessage}
                   onChange={(e) => setConfig({ ...config, introMessage: e.target.value })}
-                  className="w-full mt-1 border border-slate-300 rounded p-2.5 text-xs text-slate-800 leading-relaxed focus:ring-1 focus:ring-[#1b4324]"
+                  className="w-full mt-1 border border-slate-300 rounded p-2.5 text-xs text-slate-800 leading-relaxed focus:ring-1 focus:ring-[color:var(--brand-fg)]"
                 />
               </div>
 
@@ -633,7 +627,7 @@ ${config.introMessage}
                   value={config.additionalCustomText}
                   onChange={(e) => setConfig({ ...config, additionalCustomText: e.target.value })}
                   placeholder="Ex: Prazos regulamentares ou orientações específicas para a equipe de campo..."
-                  className="w-full mt-1 border border-slate-300 rounded p-2.5 text-xs text-slate-800 focus:ring-1 focus:ring-[#1b4324]"
+                  className="w-full mt-1 border border-slate-300 rounded p-2.5 text-xs text-slate-800 focus:ring-1 focus:ring-[color:var(--brand-fg)]"
                 />
               </div>
 
@@ -700,7 +694,7 @@ ${config.introMessage}
                       type="checkbox"
                       checked={!!(config as any)[item.key]}
                       onChange={(e) => setConfig({ ...config, [item.key]: e.target.checked })}
-                      className="mt-0.5 rounded text-[#1b4324] focus:ring-[#1b4324] h-4 w-4"
+                      className="mt-0.5 rounded text-[color:var(--brand-fg)] focus:ring-[color:var(--brand-fg)] h-4 w-4"
                     />
                     <div>
                       <span className="text-xs font-bold text-slate-800">{item.label}</span>
@@ -720,7 +714,7 @@ ${config.introMessage}
                 rows={2}
                 value={config.footerNotes}
                 onChange={(e) => setConfig({ ...config, footerNotes: e.target.value })}
-                className="w-full border border-slate-300 rounded p-2 text-xs text-slate-800 focus:ring-1 focus:ring-[#1b4324]"
+                className="w-full border border-slate-300 rounded p-2 text-xs text-slate-800 focus:ring-1 focus:ring-[color:var(--brand-fg)]"
               />
             </div>
           </div>
@@ -729,7 +723,7 @@ ${config.introMessage}
           <div className="lg:col-span-6 space-y-4">
             <div className="flex items-center justify-between">
               <div className="flex items-center space-x-2">
-                <Eye className="h-4 w-4 text-[#1b4324]" />
+                <Eye className="h-4 w-4 text-[color:var(--brand-fg)]" />
                 <h3 className="text-xs font-extrabold uppercase tracking-wider text-slate-900">
                   Desenho de Layout em Tempo Real (Preview)
                 </h3>
@@ -787,7 +781,7 @@ ${config.introMessage}
                 <div className="bg-white p-6 border-x border-b border-slate-300 rounded-b-xl shadow-xs space-y-5 max-h-[640px] overflow-y-auto">
                   
                   {/* LOGOMARCA HEADER (CONFORME IMAGEM DO USUÁRIO) */}
-                  <div className="text-center pb-4 border-b-2 border-[#1b4324] pt-2">
+                  <div className="text-center pb-4 border-b-2 border-[color:var(--brand-fg)] pt-2">
                     <img 
                       src={config.headerLogoUrl} 
                       alt="Logomarca ACLF" 
@@ -797,7 +791,7 @@ ${config.introMessage}
 
                   {/* Document Notification Badge */}
                   <div className="flex items-center justify-between bg-slate-50 border border-slate-200 px-3.5 py-2 rounded-lg">
-                    <span className="bg-[#1b4324] text-white text-[10px] font-black uppercase tracking-wider px-2 py-0.5 rounded">
+                    <span className="bg-[color:var(--brand)] text-white text-[10px] font-black uppercase tracking-wider px-2 py-0.5 rounded">
                       NOVO DOCUMENTO RAC REGISTRADO
                     </span>
                     <span className="text-[11px] font-semibold text-slate-500">
@@ -806,23 +800,19 @@ ${config.introMessage}
                   </div>
 
                   {/* Intro Message */}
-                  <div className="text-xs text-slate-700 leading-relaxed whitespace-pre-line border-l-2 border-[#1b4324]/30 pl-3">
+                  <div className="text-xs text-slate-700 leading-relaxed whitespace-pre-line border-l-2 border-[color:var(--brand-fg)]/30 pl-3">
                     {config.introMessage}
                   </div>
 
                   {/* Document Summary Table */}
                   <div className="border border-slate-200 rounded-lg overflow-hidden text-xs">
-                    <div className="bg-[#1b4324] text-white px-3 py-1.5 font-bold uppercase text-[10px] tracking-wider">
+                    <div className="bg-[color:var(--brand)] text-white px-3 py-1.5 font-bold uppercase text-[10px] tracking-wider">
                       Resumo do Registro de Análise de Causa
                     </div>
                     <div className="divide-y divide-slate-100 bg-slate-50/50">
                       <div className="grid grid-cols-3 p-2">
                         <span className="font-bold text-slate-500">Nº do Documento:</span>
                         <span className="col-span-2 font-mono font-bold text-slate-900">{racPreviewData.controlCode} ({racPreviewData.formIdentification} rev. {racPreviewData.version})</span>
-                      </div>
-                      <div className="grid grid-cols-3 p-2">
-                        <span className="font-bold text-slate-500">Obra / Unidade:</span>
-                        <span className="col-span-2 font-bold text-slate-900">{racPreviewData.obraName}</span>
                       </div>
                       <div className="grid grid-cols-3 p-2">
                         <span className="font-bold text-slate-500">Setor & Local:</span>
@@ -942,8 +932,8 @@ ${config.introMessage}
 
                   {/* CTA Button in Email */}
                   <div className="text-center pt-2">
-                    <span className="inline-block bg-[#1b4324] text-white px-6 py-2.5 rounded-lg text-xs font-bold uppercase tracking-wider shadow-xs">
-                      Acessar RAC no Portal SGI
+                    <span className="inline-block bg-[color:var(--brand)] text-white px-6 py-2.5 rounded-lg text-xs font-bold uppercase tracking-wider shadow-xs">
+                      Acessar RAC no SGIntegra
                     </span>
                   </div>
 
@@ -993,7 +983,7 @@ ${config.introMessage}
             {/* Host and Ports Card */}
             <div className="bg-white border border-slate-200 rounded-xl p-6 shadow-xs space-y-5">
               <div className="flex items-center space-x-2 border-b border-slate-100 pb-3">
-                <Server className="h-5 w-5 text-[#1b4324]" />
+                <Server className="h-5 w-5 text-[color:var(--brand-fg)]" />
                 <h3 className="text-sm font-extrabold uppercase tracking-wider text-slate-900">
                   Servidor de Envio (SMTP Host & Portas)
                 </h3>
@@ -1009,14 +999,14 @@ ${config.introMessage}
                     value={config.smtpHost}
                     onChange={(e) => setConfig({ ...config, smtpHost: e.target.value })}
                     placeholder="ex: smtp.office365.com ou mail.aclf.com.br"
-                    className="w-full border border-slate-300 rounded-lg px-3 py-2 text-xs font-mono text-slate-900 focus:ring-1 focus:ring-[#1b4324]"
+                    className="w-full border border-slate-300 rounded-lg px-3 py-2 text-xs font-mono text-slate-900 focus:ring-1 focus:ring-[color:var(--brand-fg)]"
                   />
                   <div className="flex items-center space-x-2 mt-1.5 text-[10px] text-slate-500">
                     <span>Provedores comuns:</span>
                     <button 
                       type="button" 
                       onClick={() => setConfig({ ...config, smtpHost: 'smtp.office365.com', smtpPort: 587, security: 'TLS' })}
-                      className="text-[#1b4324] hover:underline font-bold"
+                      className="text-[color:var(--brand-fg)] hover:underline font-bold"
                     >
                       Microsoft 365
                     </button>
@@ -1024,7 +1014,7 @@ ${config.introMessage}
                     <button 
                       type="button" 
                       onClick={() => setConfig({ ...config, smtpHost: 'smtp.gmail.com', smtpPort: 587, security: 'TLS' })}
-                      className="text-[#1b4324] hover:underline font-bold"
+                      className="text-[color:var(--brand-fg)] hover:underline font-bold"
                     >
                       Google Workspace
                     </button>
@@ -1039,7 +1029,7 @@ ${config.introMessage}
                     type="number"
                     value={config.smtpPort}
                     onChange={(e) => setConfig({ ...config, smtpPort: parseInt(e.target.value) || 587 })}
-                    className="w-full border border-slate-300 rounded-lg px-3 py-2 text-xs font-mono text-slate-900 focus:ring-1 focus:ring-[#1b4324]"
+                    className="w-full border border-slate-300 rounded-lg px-3 py-2 text-xs font-mono text-slate-900 focus:ring-1 focus:ring-[color:var(--brand-fg)]"
                   />
                   <div className="flex items-center space-x-1.5 mt-1.5 text-[10px]">
                     <button 
@@ -1081,7 +1071,7 @@ ${config.introMessage}
                       key={sec.value} 
                       className={`border rounded-lg p-2.5 cursor-pointer transition-all ${
                         config.security === sec.value 
-                          ? 'border-[#1b4324] bg-emerald-50/50 text-[#1b4324]' 
+                          ? 'border-[color:var(--brand-fg)] bg-emerald-50/50 text-[color:var(--brand-fg)]' 
                           : 'border-slate-200 hover:border-slate-300 text-slate-600'
                       }`}
                     >
@@ -1104,7 +1094,7 @@ ${config.introMessage}
             {/* Authentication & Sender */}
             <div className="bg-white border border-slate-200 rounded-xl p-6 shadow-xs space-y-5">
               <div className="flex items-center space-x-2 border-b border-slate-100 pb-3">
-                <Lock className="h-5 w-5 text-[#1b4324]" />
+                <Lock className="h-5 w-5 text-[color:var(--brand-fg)]" />
                 <h3 className="text-sm font-extrabold uppercase tracking-wider text-slate-900">
                   Autenticação & Dados do Remetente
                 </h3>
@@ -1116,7 +1106,7 @@ ${config.introMessage}
                   id="auth-toggle"
                   checked={config.requiresAuth}
                   onChange={(e) => setConfig({ ...config, requiresAuth: e.target.checked })}
-                  className="rounded text-[#1b4324] focus:ring-[#1b4324] h-4 w-4"
+                  className="rounded text-[color:var(--brand-fg)] focus:ring-[color:var(--brand-fg)] h-4 w-4"
                 />
                 <label htmlFor="auth-toggle" className="text-xs font-bold text-slate-800 cursor-pointer">
                   O servidor SMTP requer autenticação de login e senha
@@ -1134,7 +1124,7 @@ ${config.introMessage}
                       value={config.username}
                       onChange={(e) => setConfig({ ...config, username: e.target.value })}
                       placeholder="ex: sgi@aclf.com.br"
-                      className="w-full border border-slate-300 rounded px-3 py-2 text-xs font-mono text-slate-900 focus:ring-1 focus:ring-[#1b4324] bg-white"
+                      className="w-full border border-slate-300 rounded px-3 py-2 text-xs font-mono text-slate-900 focus:ring-1 focus:ring-[color:var(--brand-fg)] bg-white"
                     />
                   </div>
 
@@ -1148,7 +1138,7 @@ ${config.introMessage}
                         value={config.password || ''}
                         onChange={(e) => setConfig({ ...config, password: e.target.value })}
                         placeholder="••••••••••••"
-                        className="w-full border border-slate-300 rounded px-3 py-2 text-xs font-mono text-slate-900 focus:ring-1 focus:ring-[#1b4324] bg-white pr-9"
+                        className="w-full border border-slate-300 rounded px-3 py-2 text-xs font-mono text-slate-900 focus:ring-1 focus:ring-[color:var(--brand-fg)] bg-white pr-9"
                       />
                       <button
                         type="button"
@@ -1172,7 +1162,7 @@ ${config.introMessage}
                     value={config.senderEmail}
                     onChange={(e) => setConfig({ ...config, senderEmail: e.target.value })}
                     placeholder="sgi.qualidade@aclf.com.br"
-                    className="w-full border border-slate-300 rounded px-3 py-2 text-xs text-slate-900 focus:ring-1 focus:ring-[#1b4324]"
+                    className="w-full border border-slate-300 rounded px-3 py-2 text-xs text-slate-900 focus:ring-1 focus:ring-[color:var(--brand-fg)]"
                   />
                 </div>
 
@@ -1185,7 +1175,7 @@ ${config.introMessage}
                     value={config.senderName}
                     onChange={(e) => setConfig({ ...config, senderName: e.target.value })}
                     placeholder="SGI - ACLF Empreendimentos"
-                    className="w-full border border-slate-300 rounded px-3 py-2 text-xs text-slate-900 focus:ring-1 focus:ring-[#1b4324]"
+                    className="w-full border border-slate-300 rounded px-3 py-2 text-xs text-slate-900 focus:ring-1 focus:ring-[color:var(--brand-fg)]"
                   />
                 </div>
               </div>
@@ -1194,7 +1184,7 @@ ${config.introMessage}
             {/* Recipients and Triggers */}
             <div className="bg-white border border-slate-200 rounded-xl p-6 shadow-xs space-y-4">
               <div className="flex items-center space-x-2 border-b border-slate-100 pb-3">
-                <UserCheck className="h-5 w-5 text-[#1b4324]" />
+                <UserCheck className="h-5 w-5 text-[color:var(--brand-fg)]" />
                 <h3 className="text-sm font-extrabold uppercase tracking-wider text-slate-900">
                   Destinatários & Regras de Disparo Automático
                 </h3>
@@ -1209,7 +1199,7 @@ ${config.introMessage}
                   value={config.defaultRecipients}
                   onChange={(e) => setConfig({ ...config, defaultRecipients: e.target.value })}
                   placeholder="sgi@aclf.com.br, controlequalidade@aclf.com.br"
-                  className="w-full border border-slate-300 rounded px-3 py-2 text-xs text-slate-900 focus:ring-1 focus:ring-[#1b4324]"
+                  className="w-full border border-slate-300 rounded px-3 py-2 text-xs text-slate-900 focus:ring-1 focus:ring-[color:var(--brand-fg)]"
                 />
               </div>
 
@@ -1222,7 +1212,7 @@ ${config.introMessage}
                   value={config.ccRecipients}
                   onChange={(e) => setConfig({ ...config, ccRecipients: e.target.value })}
                   placeholder="engenharia@aclf.com.br, diretoria@aclf.com.br"
-                  className="w-full border border-slate-300 rounded px-3 py-2 text-xs text-slate-900 focus:ring-1 focus:ring-[#1b4324]"
+                  className="w-full border border-slate-300 rounded px-3 py-2 text-xs text-slate-900 focus:ring-1 focus:ring-[color:var(--brand-fg)]"
                 />
               </div>
 
@@ -1232,7 +1222,7 @@ ${config.introMessage}
                     type="checkbox"
                     checked={config.sendOnCreate}
                     onChange={(e) => setConfig({ ...config, sendOnCreate: e.target.checked })}
-                    className="rounded text-[#1b4324] focus:ring-[#1b4324] h-4 w-4"
+                    className="rounded text-[color:var(--brand-fg)] focus:ring-[color:var(--brand-fg)] h-4 w-4"
                   />
                   <span className="text-xs font-bold text-slate-800">
                     Disparar e-mail automaticamente a cada documento (RAC) criado / emitido
@@ -1242,21 +1232,9 @@ ${config.introMessage}
                 <label className="flex items-center space-x-3 cursor-pointer">
                   <input 
                     type="checkbox"
-                    checked={config.sendToObraTeam}
-                    onChange={(e) => setConfig({ ...config, sendToObraTeam: e.target.checked })}
-                    className="rounded text-[#1b4324] focus:ring-[#1b4324] h-4 w-4"
-                  />
-                  <span className="text-xs font-bold text-slate-800">
-                    Incluir automaticamente o coordenador e analistas vinculados à obra do RAC
-                  </span>
-                </label>
-
-                <label className="flex items-center space-x-3 cursor-pointer">
-                  <input 
-                    type="checkbox"
                     checked={config.sendOnUpdate}
                     onChange={(e) => setConfig({ ...config, sendOnUpdate: e.target.checked })}
-                    className="rounded text-[#1b4324] focus:ring-[#1b4324] h-4 w-4"
+                    className="rounded text-[color:var(--brand-fg)] focus:ring-[color:var(--brand-fg)] h-4 w-4"
                   />
                   <span className="text-xs font-bold text-slate-800">
                     Disparar notificação também quando um RAC for editado ou tiver plano de ação concluído
@@ -1271,7 +1249,7 @@ ${config.introMessage}
             <div className="bg-white border border-slate-200 rounded-xl p-6 shadow-xs space-y-4">
               <div className="flex items-center justify-between border-b border-slate-100 pb-3">
                 <div className="flex items-center space-x-2">
-                  <Send className="h-5 w-5 text-[#1b4324]" />
+                  <Send className="h-5 w-5 text-[color:var(--brand-fg)]" />
                   <h3 className="text-sm font-extrabold uppercase tracking-wider text-slate-900">
                     Teste de Disparo de E-mail
                   </h3>
@@ -1279,7 +1257,7 @@ ${config.introMessage}
                 <button
                   type="button"
                   onClick={() => handleOpenTestModal()}
-                  className="text-[11px] font-bold text-[#1b4324] hover:underline flex items-center space-x-1 cursor-pointer"
+                  className="text-[11px] font-bold text-[color:var(--brand-fg)] hover:underline flex items-center space-x-1 cursor-pointer"
                 >
                   <ExternalLink className="h-3 w-3" />
                   <span>Modo Detalhado</span>
@@ -1309,7 +1287,7 @@ ${config.introMessage}
                     if (testError) setTestError(null);
                   }}
                   placeholder="sgi@aclf.com.br"
-                  className="w-full border border-slate-300 rounded px-3 py-2 text-xs text-slate-900 focus:ring-1 focus:ring-[#1b4324]"
+                  className="w-full border border-slate-300 rounded px-3 py-2 text-xs text-slate-900 focus:ring-1 focus:ring-[color:var(--brand-fg)]"
                 />
                 <div className="flex flex-wrap gap-1 mt-1.5 text-[10px]">
                   <span className="text-slate-400 self-center">Sugestões:</span>
@@ -1321,7 +1299,7 @@ ${config.introMessage}
                         setTestEmailAddress(email);
                         if (testError) setTestError(null);
                       }}
-                      className="text-[10px] text-slate-600 hover:text-[#1b4324] bg-slate-100 hover:bg-slate-200 px-1.5 py-0.5 rounded cursor-pointer transition-colors"
+                      className="text-[10px] text-slate-600 hover:text-[color:var(--brand-fg)] bg-slate-100 hover:bg-slate-200 px-1.5 py-0.5 rounded cursor-pointer transition-colors"
                     >
                       {email}
                     </button>
@@ -1351,7 +1329,7 @@ ${config.introMessage}
                   type="button"
                   onClick={() => handleRunSmtpTest()}
                   disabled={isTesting}
-                  className="w-full py-2.5 px-4 bg-[#1b4324] hover:bg-[#15341c] text-white font-bold text-xs uppercase tracking-wider rounded-lg flex items-center justify-center space-x-2 shadow-sm transition-all cursor-pointer disabled:opacity-50"
+                  className="w-full py-2.5 px-4 bg-[color:var(--brand)] hover:bg-[color:var(--brand-hover)] text-white font-bold text-xs uppercase tracking-wider rounded-lg flex items-center justify-center space-x-2 shadow-sm transition-all cursor-pointer disabled:opacity-50"
                 >
                   {isTesting ? (
                     <>
@@ -1439,16 +1417,16 @@ ${config.introMessage}
 
             {/* Quick guide card */}
             <div className="bg-emerald-50/50 border border-emerald-200 rounded-xl p-5 space-y-3">
-              <div className="flex items-center space-x-2 text-[#1b4324]">
+              <div className="flex items-center space-x-2 text-[color:var(--brand-fg)]">
                 <HelpCircle className="h-4 w-4" />
                 <h4 className="text-xs font-bold uppercase tracking-wider">Instruções para Configuração</h4>
               </div>
               <ul className="text-xs text-slate-700 space-y-2 list-disc pl-4 leading-relaxed">
                 <li>
-                  <strong>Office 365 / Microsoft Exchange:</strong> utilize o host <code className="bg-white px-1 py-0.5 rounded text-[#1b4324] font-mono">smtp.office365.com</code>, porta <code className="font-mono">587</code> e STARTTLS com autenticação ativa.
+                  <strong>Office 365 / Microsoft Exchange:</strong> utilize o host <code className="bg-white px-1 py-0.5 rounded text-[color:var(--brand-fg)] font-mono">smtp.office365.com</code>, porta <code className="font-mono">587</code> e STARTTLS com autenticação ativa.
                 </li>
                 <li>
-                  <strong>Google Workspace (Gmail):</strong> utilize <code className="bg-white px-1 py-0.5 rounded text-[#1b4324] font-mono">smtp.gmail.com</code> na porta <code className="font-mono">587</code> (TLS) ou <code className="font-mono">465</code> (SSL) com senha de aplicativo.
+                  <strong>Google Workspace (Gmail):</strong> utilize <code className="bg-white px-1 py-0.5 rounded text-[color:var(--brand-fg)] font-mono">smtp.gmail.com</code> na porta <code className="font-mono">587</code> (TLS) ou <code className="font-mono">465</code> (SSL) com senha de aplicativo.
                 </li>
                 <li>
                   <strong>Servidor Interno ACLF:</strong> insira o IP ou hostname do correio interno na porta designada pela equipe de TI.
@@ -1468,12 +1446,12 @@ ${config.introMessage}
               <div className="flex items-center justify-between text-xs text-slate-500 mb-1">
                 <span><strong>Assunto:</strong> <span className="text-slate-900 font-bold">{resolvedSubject}</span></span>
                 <div className="flex items-center space-x-2">
-                  <span className="bg-emerald-100 text-[#1b4324] font-bold px-2 py-0.5 rounded text-[10px]">Exibição Final</span>
+                  <span className="bg-emerald-100 text-[color:var(--brand-fg)] font-bold px-2 py-0.5 rounded text-[10px]">Exibição Final</span>
                   <button
                     id="btn-preview-test-email"
                     type="button"
                     onClick={() => handleOpenTestModal()}
-                    className="bg-[#1b4324] hover:bg-[#15341c] text-white px-2.5 py-1 rounded text-[11px] font-bold flex items-center space-x-1 cursor-pointer transition-colors shadow-2xs"
+                    className="bg-[color:var(--brand)] hover:bg-[color:var(--brand-hover)] text-white px-2.5 py-1 rounded text-[11px] font-bold flex items-center space-x-1 cursor-pointer transition-colors shadow-2xs"
                     title="Disparar este layout como e-mail de teste"
                   >
                     <Send className="h-3 w-3" />
@@ -1489,7 +1467,7 @@ ${config.introMessage}
             {/* Email Body */}
             <div className="p-8 space-y-6">
               {/* Header Logo */}
-              <div className="text-center pb-5 border-b-2 border-[#1b4324]">
+              <div className="text-center pb-5 border-b-2 border-[color:var(--brand-fg)]">
                 <img 
                   src={config.headerLogoUrl} 
                   alt="Logomarca ACLF" 
@@ -1499,7 +1477,7 @@ ${config.introMessage}
 
               {/* Status Bar */}
               <div className="flex items-center justify-between bg-slate-50 border border-slate-200 p-3 rounded-lg text-xs">
-                <span className="bg-[#1b4324] text-white font-bold text-[10px] px-2.5 py-1 rounded uppercase tracking-wider">
+                <span className="bg-[color:var(--brand)] text-white font-bold text-[10px] px-2.5 py-1 rounded uppercase tracking-wider">
                   REGISTRO DE ANÁLISE DE CAUSA (RAC)
                 </span>
                 <span className="font-semibold text-slate-600">
@@ -1514,17 +1492,13 @@ ${config.introMessage}
 
               {/* Data Table */}
               <div className="border border-slate-200 rounded-lg overflow-hidden text-xs">
-                <div className="bg-[#1b4324] text-white px-4 py-2 font-bold uppercase text-[11px] tracking-wider">
+                <div className="bg-[color:var(--brand)] text-white px-4 py-2 font-bold uppercase text-[11px] tracking-wider">
                   Detalhes do Desvio Registrado
                 </div>
                 <div className="divide-y divide-slate-100 bg-white">
                   <div className="grid grid-cols-3 p-3">
                     <span className="font-bold text-slate-500">Controle / Documento:</span>
                     <span className="col-span-2 font-bold text-slate-900 font-mono">{racPreviewData.controlCode} (Formulário: {racPreviewData.formIdentification})</span>
-                  </div>
-                  <div className="grid grid-cols-3 p-3">
-                    <span className="font-bold text-slate-500">Obra / Filial:</span>
-                    <span className="col-span-2 font-bold text-slate-900">{racPreviewData.obraName}</span>
                   </div>
                   <div className="grid grid-cols-3 p-3">
                     <span className="font-bold text-slate-500">Setor & Local:</span>
@@ -1569,7 +1543,7 @@ ${config.introMessage}
 
               {/* Action Button */}
               <div className="text-center pt-4">
-                <span className="inline-block bg-[#1b4324] hover:bg-[#15341c] text-white px-8 py-3 rounded-lg text-xs font-black uppercase tracking-wider shadow-md">
+                <span className="inline-block bg-[color:var(--brand)] hover:bg-[color:var(--brand-hover)] text-white px-8 py-3 rounded-lg text-xs font-black uppercase tracking-wider shadow-md">
                   Visualizar RAC no Sistema SGI
                 </span>
               </div>
@@ -1595,7 +1569,7 @@ ${config.introMessage}
             {/* Modal Header */}
             <div className="bg-slate-900 text-white p-4 px-6 flex items-center justify-between">
               <div className="flex items-center space-x-3">
-                <div className="p-2 bg-[#1b4324] rounded-lg text-emerald-300">
+                <div className="p-2 bg-[color:var(--brand)] rounded-lg text-emerald-300">
                   <Send className="h-4 w-4" />
                 </div>
                 <div>
@@ -1652,14 +1626,14 @@ ${config.introMessage}
                       if (testError) setTestError(null);
                     }}
                     placeholder="ex: sgi@aclf.com.br"
-                    className="flex-1 border border-slate-300 rounded-lg px-3 py-2 text-xs font-medium text-slate-900 focus:ring-1 focus:ring-[#1b4324]"
+                    className="flex-1 border border-slate-300 rounded-lg px-3 py-2 text-xs font-medium text-slate-900 focus:ring-1 focus:ring-[color:var(--brand-fg)]"
                   />
                   <button
                     id="btn-modal-run-test"
                     type="button"
                     onClick={() => handleRunSmtpTest()}
                     disabled={isTesting}
-                    className="bg-[#1b4324] hover:bg-[#15341c] text-white px-5 py-2 rounded-lg text-xs font-bold uppercase tracking-wider flex items-center space-x-1.5 shadow-sm transition-all cursor-pointer disabled:opacity-50"
+                    className="bg-[color:var(--brand)] hover:bg-[color:var(--brand-hover)] text-white px-5 py-2 rounded-lg text-xs font-bold uppercase tracking-wider flex items-center space-x-1.5 shadow-sm transition-all cursor-pointer disabled:opacity-50"
                   >
                     {isTesting ? (
                       <>
@@ -1684,7 +1658,7 @@ ${config.introMessage}
                         setTestEmailAddress(chip);
                         if (testError) setTestError(null);
                       }}
-                      className="text-[10px] font-mono text-slate-600 hover:text-[#1b4324] bg-slate-100 hover:bg-slate-200 px-2 py-0.5 rounded cursor-pointer transition-colors"
+                      className="text-[10px] font-mono text-slate-600 hover:text-[color:var(--brand-fg)] bg-slate-100 hover:bg-slate-200 px-2 py-0.5 rounded cursor-pointer transition-colors"
                     >
                       {chip}
                     </button>
@@ -1754,11 +1728,11 @@ ${config.introMessage}
               {testReceipt && (
                 <div className="bg-emerald-50/60 border border-emerald-200 rounded-xl p-4 space-y-3 animate-fadeIn">
                   <div className="flex items-center justify-between border-b border-emerald-200/60 pb-2">
-                    <span className="text-[11px] font-bold text-[#1b4324] uppercase tracking-wider flex items-center space-x-1.5">
+                    <span className="text-[11px] font-bold text-[color:var(--brand-fg)] uppercase tracking-wider flex items-center space-x-1.5">
                       <Check className="h-4 w-4 text-emerald-600" />
                       <span>Comprovante de Transmissão SMTP</span>
                     </span>
-                    <span className="text-[10px] font-mono bg-emerald-100 text-[#1b4324] px-2 py-0.5 rounded font-bold">
+                    <span className="text-[10px] font-mono bg-emerald-100 text-[color:var(--brand-fg)] px-2 py-0.5 rounded font-bold">
                       {testReceipt.responseCode.slice(0, 10)}
                     </span>
                   </div>
@@ -1774,7 +1748,7 @@ ${config.introMessage}
                     </div>
                     <div className="sm:col-span-2">
                       <span className="font-bold text-slate-500 block text-[10px] uppercase">Assunto Transmitido:</span>
-                      <span className="font-bold text-[#1b4324]">{testReceipt.subject}</span>
+                      <span className="font-bold text-[color:var(--brand-fg)]">{testReceipt.subject}</span>
                     </div>
                   </div>
 
@@ -1822,7 +1796,7 @@ ${config.introMessage}
                 <button
                   type="button"
                   onClick={() => setIsTestModalOpen(false)}
-                  className="bg-[#1b4324] hover:bg-[#15341c] text-white px-5 py-2 rounded-lg text-xs font-bold uppercase tracking-wider cursor-pointer shadow-sm transition-all"
+                  className="bg-[color:var(--brand)] hover:bg-[color:var(--brand-hover)] text-white px-5 py-2 rounded-lg text-xs font-bold uppercase tracking-wider cursor-pointer shadow-sm transition-all"
                 >
                   Concluir Teste
                 </button>

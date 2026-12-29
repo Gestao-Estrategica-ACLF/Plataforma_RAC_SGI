@@ -5,7 +5,7 @@
 
 import React, { useState, useMemo } from 'react';
 import { motion } from 'motion/react';
-import { RAC, Obra } from '../types';
+import { RAC } from '../types';
 import { 
   Search, 
   Filter, 
@@ -25,13 +25,13 @@ import {
 } from 'lucide-react';
 import { SECTORS, ORIGINS } from '../data/mockData';
 import PageHeader from './PageHeader';
+import { confirmar } from '../lib/dialogo';
 
 interface RACListProps {
   racList: RAC[];
   onSelectRac: (racId: string) => void;
   onDeleteRac: (racId: string) => void;
   onNewRac: () => void;
-  obras: Obra[];
   canCreateRac?: boolean;
   canDeleteRac?: boolean;
   onBackToPortal?: () => void;
@@ -41,8 +41,7 @@ export default function RACList({
   racList, 
   onSelectRac, 
   onDeleteRac, 
-  onNewRac, 
-  obras,
+  onNewRac,
   canCreateRac = true,
   canDeleteRac = true,
   onBackToPortal
@@ -55,7 +54,7 @@ export default function RACList({
   const [sortBy, setSortBy] = useState<'date-desc' | 'date-asc' | 'code-desc' | 'code-asc'>('date-desc');
   const [showFilters, setShowFilters] = useState(false);
 
-  // Extract unique responsible names based on visible racList (this obeys profile and obra restrictions!)
+  // Responsáveis presentes nas RACs visíveis
   const availableResponsibles = useMemo(() => {
     const names = new Set<string>();
     racList.forEach(rac => {
@@ -136,7 +135,6 @@ export default function RACList({
       {/* Search and Main Toolbar */}
       <PageHeader
         icon={AlertTriangle}
-        iconClassName="text-amber-600"
         title="Registros (RAC)"
         onBack={onBackToPortal}
         actions={
@@ -146,14 +144,14 @@ export default function RACList({
                 onClick={() => setShowFilters(!showFilters)}
                 className={`cursor-pointer px-3.5 py-2 rounded-xl text-sm font-semibold border flex items-center gap-1.5 transition-all ${
                   showFilters || selectedSector !== 'Todos' || selectedOrigin !== 'Todos' || selectedEfficacy !== 'Todos' || selectedResponsible !== 'Todos'
-                    ? 'bg-[#1b4324]/[0.07] border-[#1b4324]/30 text-[#1b4324]'
-                    : 'bg-white border-slate-200 text-slate-700 hover:border-[#1b4324]/40 shadow-[0_1px_2px_rgba(15,23,42,0.04)]'
+                    ? 'bg-[color:var(--brand)]/[0.07] border-[color:var(--brand-fg)]/30 text-[color:var(--brand-fg)]'
+                    : 'bg-white border-slate-200 text-slate-700 hover:border-[color:var(--brand-fg)]/40 shadow-[0_1px_2px_rgba(15,23,42,0.04)]'
                 }`}
               >
                 <SlidersHorizontal className="h-4 w-4" />
                 <span>Filtros</span>
                 {(selectedSector !== 'Todos' || selectedOrigin !== 'Todos' || selectedEfficacy !== 'Todos' || selectedResponsible !== 'Todos') && (
-                  <span className="w-2 h-2 rounded-full bg-[#1b4324]" />
+                  <span className="w-2 h-2 rounded-full bg-[color:var(--brand)]" />
                 )}
               </button>
 
@@ -161,7 +159,7 @@ export default function RACList({
                 <button
                   id="create-rac-floating-btn"
                   onClick={onNewRac}
-                  className="cursor-pointer bg-[#1b4324] hover:bg-[#245a30] text-white px-3.5 py-2 rounded-xl text-sm font-semibold shadow-sm hover:shadow transition-all flex items-center gap-1.5"
+                  className="cursor-pointer bg-[color:var(--brand)] hover:bg-[color:var(--brand-light)] text-white px-3.5 py-2 rounded-xl text-sm font-semibold shadow-sm hover:shadow transition-all flex items-center gap-1.5"
                 >
                   <Plus className="h-4 w-4" />
                   <span>Nova RAC</span>
@@ -186,7 +184,7 @@ export default function RACList({
               id="filter-sector"
               value={selectedSector}
               onChange={(e) => setSelectedSector(e.target.value)}
-              className="w-full text-sm bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 focus:ring-2 focus:ring-[#1b4324]/20 focus:border-[#1b4324]/50 focus:outline-none font-medium text-slate-800 cursor-pointer transition-all"
+              className="w-full text-sm bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 focus:ring-2 focus:ring-[color:var(--brand-fg)]/20 focus:border-[color:var(--brand-fg)]/50 focus:outline-none font-medium text-slate-800 cursor-pointer transition-all"
             >
               <option value="Todos">Todos os Setores</option>
               {SECTORS.map(sec => <option key={sec} value={sec}>{sec}</option>)}
@@ -200,7 +198,7 @@ export default function RACList({
               id="filter-origin"
               value={selectedOrigin}
               onChange={(e) => setSelectedOrigin(e.target.value)}
-              className="w-full text-sm bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 focus:ring-2 focus:ring-[#1b4324]/20 focus:border-[#1b4324]/50 focus:outline-none font-medium text-slate-800 cursor-pointer transition-all"
+              className="w-full text-sm bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 focus:ring-2 focus:ring-[color:var(--brand-fg)]/20 focus:border-[color:var(--brand-fg)]/50 focus:outline-none font-medium text-slate-800 cursor-pointer transition-all"
             >
               <option value="Todos">Todas as Origens</option>
               {ORIGINS.map(org => <option key={org} value={org}>{org}</option>)}
@@ -214,7 +212,7 @@ export default function RACList({
               id="filter-responsible"
               value={selectedResponsible}
               onChange={(e) => setSelectedResponsible(e.target.value)}
-              className="w-full text-sm bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 focus:ring-2 focus:ring-[#1b4324]/20 focus:border-[#1b4324]/50 focus:outline-none font-medium text-slate-800 cursor-pointer transition-all"
+              className="w-full text-sm bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 focus:ring-2 focus:ring-[color:var(--brand-fg)]/20 focus:border-[color:var(--brand-fg)]/50 focus:outline-none font-medium text-slate-800 cursor-pointer transition-all"
             >
               <option value="Todos">Todos os Responsáveis</option>
               {availableResponsibles.map(resp => (
@@ -232,7 +230,7 @@ export default function RACList({
               id="filter-efficacy"
               value={selectedEfficacy}
               onChange={(e) => setSelectedEfficacy(e.target.value)}
-              className="w-full text-sm bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 focus:ring-2 focus:ring-[#1b4324]/20 focus:border-[#1b4324]/50 focus:outline-none font-medium text-slate-800 cursor-pointer transition-all"
+              className="w-full text-sm bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 focus:ring-2 focus:ring-[color:var(--brand-fg)]/20 focus:border-[color:var(--brand-fg)]/50 focus:outline-none font-medium text-slate-800 cursor-pointer transition-all"
             >
               <option value="Todos">Todos os Status</option>
               <option value="Em Avaliação">Em Avaliação</option>
@@ -248,7 +246,7 @@ export default function RACList({
               id="filter-sort"
               value={sortBy}
               onChange={(e) => setSortBy(e.target.value as any)}
-              className="w-full text-sm bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 focus:ring-2 focus:ring-[#1b4324]/20 focus:border-[#1b4324]/50 focus:outline-none font-medium text-slate-800 cursor-pointer transition-all"
+              className="w-full text-sm bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 focus:ring-2 focus:ring-[color:var(--brand-fg)]/20 focus:border-[color:var(--brand-fg)]/50 focus:outline-none font-medium text-slate-800 cursor-pointer transition-all"
             >
               <option value="date-desc">Data (Recente → Antiga)</option>
               <option value="date-asc">Data (Antiga → Recente)</option>
@@ -279,7 +277,7 @@ export default function RACList({
           value={searchTerm}
           onChange={(e) => setSearchTerm(e.target.value)}
           placeholder="Buscar por código, problema, local ou responsável..."
-          className="block w-full pl-11 pr-10 py-3 border border-slate-200/80 rounded-2xl bg-white text-sm text-slate-900 placeholder:text-slate-400 shadow-[0_1px_2px_rgba(15,23,42,0.04)] focus:outline-none focus:ring-2 focus:ring-[#1b4324]/20 focus:border-[#1b4324]/50 transition-all"
+          className="block w-full pl-11 pr-10 py-3 border border-slate-200/80 rounded-2xl bg-white text-sm text-slate-900 placeholder:text-slate-400 shadow-[0_1px_2px_rgba(15,23,42,0.04)] focus:outline-none focus:ring-2 focus:ring-[color:var(--brand-fg)]/20 focus:border-[color:var(--brand-fg)]/50 transition-all"
         />
         {searchTerm && (
           <button
@@ -294,7 +292,7 @@ export default function RACList({
       {/* RAC Grid/List Output */}
       {filteredRacs.length === 0 ? (
         <div className="bg-white border border-slate-200/80 rounded-2xl py-16 px-4 flex flex-col items-center justify-center text-center space-y-4">
-          <div className="bg-[#1b4324]/[0.07] text-[#1b4324]/60 p-4 rounded-2xl">
+          <div className="bg-[color:var(--brand)]/[0.07] text-[color:var(--brand-fg)]/60 p-4 rounded-2xl">
             <Search className="h-8 w-8" />
           </div>
           <div className="max-w-md space-y-1">
@@ -305,7 +303,7 @@ export default function RACList({
           </div>
           <button
             onClick={clearFilters}
-            className="text-sm font-semibold text-white bg-[#1b4324] hover:bg-[#245a30] px-4 py-2 rounded-xl shadow-sm transition-colors cursor-pointer"
+            className="text-sm font-semibold text-white bg-[color:var(--brand)] hover:bg-[color:var(--brand-light)] px-4 py-2 rounded-xl shadow-sm transition-colors cursor-pointer"
           >
             Limpar filtros e busca
           </button>
@@ -314,7 +312,7 @@ export default function RACList({
         <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4" id="rac-grid">
           {filteredRacs.map((rac) => {
             // Action plan computations for this individual card
-            const totalActions = rac.actionPlan.length;
+            const totalActions = rac.actionPlan.filter(a => a.status !== 'Cancelada').length;
             const completedActions = rac.actionPlan.filter(a => a.status === 'Concluída').length;
             const progressPct = totalActions ? Math.round((completedActions / totalActions) * 100) : 0;
 
@@ -323,7 +321,7 @@ export default function RACList({
                 key={rac.id}
                 initial={{ opacity: 0, scale: 0.98 }}
                 animate={{ opacity: 1, scale: 1 }}
-                className="bg-white border border-slate-200/80 hover:border-[#1b4324]/30 rounded-2xl shadow-[0_1px_2px_rgba(15,23,42,0.04)] hover:shadow-md hover:-translate-y-0.5 transition-all duration-300 ease-out flex flex-col overflow-hidden relative group cursor-pointer"
+                className="bg-white border border-slate-200/80 hover:border-[color:var(--brand-fg)]/30 rounded-2xl shadow-[0_1px_2px_rgba(15,23,42,0.04)] hover:shadow-md hover:-translate-y-0.5 transition-all duration-300 ease-out flex flex-col overflow-hidden relative group cursor-pointer"
                 onClick={() => onSelectRac(rac.id)}
                 title={rac.location ? `Local: ${rac.location}` : undefined}
               >
@@ -332,16 +330,16 @@ export default function RACList({
                   {/* 1. Código + status */}
                   <div className="flex items-center justify-between gap-2">
                     <div className="flex items-center gap-1.5">
-                      <span className="text-[11px] font-mono font-bold text-[#1b4324] bg-[#1b4324]/[0.07] px-1.5 py-0.5 rounded-md">
+                      <span className="text-[11px] font-mono font-bold text-[color:var(--brand-fg)] bg-[color:var(--brand)]/[0.07] px-1.5 py-0.5 rounded-md">
                         {rac.controlCode}
                       </span>
                       {/* Excluir fica longe da seta de abrir, para evitar clique acidental */}
                       {canDeleteRac && (
                         <button
                           type="button"
-                          onClick={(e) => {
+                          onClick={async (e) => {
                             e.stopPropagation();
-                            if (confirm(`Tem certeza de que deseja excluir o registro de RAC ${rac.controlCode}?`)) {
+                            if (await confirmar(`A RAC ${rac.controlCode} será excluída. Esta ação não pode ser desfeita.`, { titulo: 'Excluir RAC?', perigo: true })) {
                               onDeleteRac(rac.id);
                             }
                           }}
@@ -364,15 +362,11 @@ export default function RACList({
                     {rac.problemDescription || 'Sem descrição do problema'}
                   </p>
 
-                  {/* 3. Contexto em uma linha: obra • setor • data */}
+                  {/* 3. Contexto em uma linha: setor • data */}
                   <div className="flex items-center gap-x-3 gap-y-1 flex-wrap text-[11px] text-slate-500">
                     <span className="flex items-center gap-1 min-w-0">
                       <Building className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                      <span className="truncate max-w-[140px]">{obras?.find(o => o.id === rac.obraId)?.name || rac.obraId}</span>
-                    </span>
-                    <span className="flex items-center gap-1">
-                      <span className="w-1 h-1 rounded-full bg-slate-300" />
-                      {rac.sector}
+                      <span className="truncate max-w-[180px]">{rac.sector}</span>
                     </span>
                     <span className="flex items-center gap-1">
                       <Calendar className="w-3.5 h-3.5 text-slate-400" />
@@ -384,7 +378,7 @@ export default function RACList({
                 {/* 4. Rodapé: responsável + progresso do plano + ações */}
                 <div className="px-4 py-3 border-t border-slate-100 flex items-center gap-3">
                   <span
-                    className="w-7 h-7 rounded-full bg-[#1b4324]/10 text-[#1b4324] text-[10px] font-black flex items-center justify-center shrink-0"
+                    className="w-7 h-7 rounded-full bg-[color:var(--brand)]/10 text-[color:var(--brand-fg)] text-[10px] font-black flex items-center justify-center shrink-0"
                     title={`Aberto por: ${rac.openedBy}`}
                   >
                     {(rac.openedBy || '?').split(/\s+/).filter(Boolean).slice(0, 2).map(p => p[0]?.toUpperCase()).join('')}
@@ -399,7 +393,7 @@ export default function RACList({
                     </div>
                     <div className="w-full bg-slate-100 h-1.5 rounded-full overflow-hidden">
                       <motion.div
-                        className="bg-gradient-to-r from-[#2d6a4f] to-[#1b4324] h-full rounded-full"
+                        className="bg-gradient-to-r from-[color:var(--brand-mid)] to-[color:var(--brand)] h-full rounded-full"
                         initial={{ width: 0 }}
                         animate={{ width: `${progressPct}%` }}
                         transition={{ duration: 0.5 }}
@@ -410,7 +404,7 @@ export default function RACList({
                   <div className="flex items-center shrink-0" onClick={(e) => e.stopPropagation()}>
                     <button
                       onClick={() => onSelectRac(rac.id)}
-                      className="p-1.5 text-slate-400 group-hover:text-[#1b4324] rounded-md transition-colors cursor-pointer"
+                      className="p-1.5 text-slate-400 group-hover:text-[color:var(--brand-fg)] rounded-md transition-colors cursor-pointer"
                       title="Ver detalhes"
                     >
                       <ChevronRight className="h-4 w-4 group-hover:translate-x-0.5 transition-transform" />

@@ -1,10 +1,11 @@
 /**
- * Camada de dados da Plataforma RAC SGI (Supabase).
+ * Camada de dados do SGIntegra (Supabase).
  * Converte entre o formato do banco (snake_case, em português) e os tipos usados na aplicação.
  */
+import { normalizeRacListas, siglaSetor } from '../data/mockData';
 import { supabase } from './supabase';
 import { RAC, Obra, Perfil, Usuario, EmailConfig } from '../types';
-import { SgiRecord } from '../data/mockSgiModules';
+import { SgiRecord, normalizeSgiRecords } from '../data/mockSgiModules';
 
 // ---------------- Mapeadores ----------------
 type ObraRow = { id: string; nome: string; codigo: string; localizacao: string | null };
@@ -71,14 +72,14 @@ const usuarioToRow = (u: Usuario) => ({
 
 const racToRow = (r: RAC) => ({
   id: r.id,
-  obra_id: r.obraId,
+  obra_id: r.obraId || null,
   codigo: r.controlCode,
   setor: r.sector,
   status_eficacia: r.efficacyStatus,
   dados: r
 });
 
-const sgiToRow = (r: SgiRecord) => ({ id: r.id, obra_id: r.obraId, modulo: r.module, status: r.status, dados: r });
+const sgiToRow = (r: SgiRecord) => ({ id: r.id, obra_id: r.obraId || null, modulo: r.module, status: r.status, dados: r });
 
 const fail = (contexto: string, error: { message: string } | null) => {
   if (error) throw new Error(`${contexto}: ${error.message}`);
@@ -116,13 +117,13 @@ export async function getSessionEmail(): Promise<string | null> {
   return data.session?.user?.email?.toLowerCase() || null;
 }
 
-/** Confere se o e-mail tem conta no Gestor de RAC e envia o link para criar uma nova senha */
+/** Confere se o e-mail tem conta no SGIntegra e envia o link para criar uma nova senha */
 export async function sendPasswordReset(email: string) {
   const { data: situacao, error: erroConsulta } = await supabase.rpc('situacao_email_recuperacao', { p_email: email.trim() });
   if (erroConsulta) throw new Error('Não foi possível verificar o e-mail agora. Tente novamente em instantes.');
   if (situacao === 'sem_cadastro') throw new Error('Não existe usuário com este e-mail.');
   if (situacao === 'sem_conta')
-    throw new Error('Este e-mail está liberado no Gestor de RAC, mas a conta de acesso ainda não foi criada. Use "Criar conta" na tela de login.');
+    throw new Error('Este e-mail está liberado no SGIntegra, mas a conta de acesso ainda não foi criada. Use "Criar conta" na tela de login.');
   const { error } = await supabase.auth.resetPasswordForEmail(email.trim().toLowerCase(), { redirectTo: window.location.origin });
   if (error) throw new Error(erroDeEnvio(error.message) || error.message);
 }
@@ -137,7 +138,7 @@ export async function updatePassword(senha: string) {
   throw new Error(error.message);
 }
 
-/** Retorna o cadastro do usuário logado no Gestor de RAC (ativo, pendente ou recusado), ou null se não existir. */
+/** Retorna o cadastro do usuário logado no SGIntegra (ativo, pendente ou recusado), ou null se não existir. */
 export async function fetchMyUser(email: string): Promise<Usuario | null> {
   const { data, error } = await supabase.from('usuarios').select('*').ilike('email', email).maybeSingle();
   fail('Erro ao carregar seu usuário', error);
@@ -146,7 +147,7 @@ export async function fetchMyUser(email: string): Promise<Usuario | null> {
 
 /**
  * Cria a conta no Supabase Auth a partir da tela de login.
- * O cadastro no Gestor de RAC é criado automaticamente no banco (gatilho), com base no setor:
+ * O cadastro no SGIntegra é criado automaticamente no banco (gatilho), com base no setor:
  * SGI fica pendente de aprovação; os demais entram como Usuário Comum.
  */
 export const DOMINIO_PERMITIDO = '@aclf.com.br';
@@ -211,7 +212,7 @@ export async function fetchAll() {
     obras: (obras.data as ObraRow[]).map(obraFromRow),
     perfis: (perfis.data as PerfilRow[]).map(perfilFromRow),
     usuarios: (usuarios.data as UsuarioRow[]).map(usuarioFromRow),
-    racs: (racs.data as { dados: RAC }[]).map(r => r.dados)
+    racs: (racs.data as { dados: RAC }[]).map(r => normalizeRacListas(r.dados))
   };
 }
 
@@ -221,10 +222,50 @@ export async function saveRac(rac: RAC) {
   fail('Erro ao salvar a RAC', error);
 }
 
+/** Altera uma RAC a partir da versão atual do banco (não sobrescreve o que outra pessoa gravou) */
+export async function alterarRac(id: string, alterar: (atual: RAC) => RAC): Promise<RAC> {
+  const { data, error } = await supabase.from('racs').select('dados').eq('id', id).maybeSingle();
+  fail('Erro ao carregar a RAC', error);
+  if (!data) throw new Error('Esta RAC não existe mais.');
+  const nova = alterar((data as { dados: RAC }).dados);
+  const { data: gravadas, error: erroGravar } = await supabase.from('racs').update({ dados: nova }).eq('id', id).select('id');
+  fail('Erro ao salvar a RAC', erroGravar);
+  if (!gravadas?.length) throw new Error('Seu perfil não tem permissão para alterar esta RAC.');
+  return normalizeRacListas(nova);
+}
+
 export async function deleteRac(id: string) {
   const { error } = await supabase.from('racs').delete().eq('id', id);
   fail('Erro ao excluir a RAC', error);
 }
+
+// ---------------- Nº de controle automático ----------------
+/**
+ * Próximo nº de controle do ano, calculado no banco (cada usuário só enxerga a própria obra,
+ * mas a numeração conta todas).
+ * RAC: sequência por setor → "FIN_01_2026". Gestão de Mudança: sequência da empresa → "GM_01_2026".
+ * Devolve null se não conseguir calcular (o campo fica para preencher à mão).
+ */
+export async function proximoNumeroControle(
+  tipo: 'rac' | 'mudanca',
+  opts: { ano: number; setor?: string; ignorarId?: string }
+): Promise<string | null> {
+  const { data, error } = await supabase.rpc('proximo_numero_controle', {
+    p_tipo: tipo,
+    p_ano: opts.ano,
+    p_setor: opts.setor ?? null,
+    p_ignorar_id: opts.ignorarId ?? null
+  });
+  if (error || typeof data !== 'number') {
+    console.warn('Nº de controle não calculado:', error?.message);
+    return null;
+  }
+  const n = String(data).padStart(2, '0');
+  return tipo === 'rac' ? `${siglaSetor(opts.setor || '')}_${n}_${opts.ano}` : `GM_${n}_${opts.ano}`;
+}
+
+/** Ano de uma data "AAAA-MM-DD" (ou o ano atual) */
+export const anoDe = (data?: string) => Number((data || '').slice(0, 4)) || new Date().getFullYear();
 
 // ---------------- Cadastros (sincroniza a lista inteira) ----------------
 async function syncTable<T extends { id: string }>(table: string, prev: T[], next: T[], toRow: (x: T) => object) {
@@ -256,6 +297,50 @@ export async function fetchSgiRecords(): Promise<SgiRecord[]> {
 }
 
 export const syncSgiRecords = (prev: SgiRecord[], next: SgiRecord[]) => syncTable('registros_sgi', prev, next, sgiToRow);
+
+/** Altera um registro a partir da versão atual do banco (não sobrescreve o que outra pessoa gravou) */
+export async function alterarRegistroSgi(id: string, alterar: (atual: SgiRecord) => SgiRecord): Promise<SgiRecord> {
+  const { data, error } = await supabase.from('registros_sgi').select('dados').eq('id', id).maybeSingle();
+  fail('Erro ao carregar o registro', error);
+  if (!data) throw new Error('Este registro não existe mais.');
+  const novo = alterar(normalizeSgiRecords([(data as { dados: SgiRecord }).dados])[0]);
+  const { data: gravados, error: erroGravar } = await supabase.from('registros_sgi').update({ status: novo.status, dados: novo }).eq('id', id).select('id');
+  fail('Erro ao salvar o registro', erroGravar);
+  if (!gravados?.length) throw new Error('Você não tem permissão para alterar este registro.');
+  return novo;
+}
+
+// ---------------- Avisos por e-mail (função rac-sgi-notificacoes) ----------------
+/** Pede ao servidor que avise o SGI (e o aprovador, na mudança). Falha não impede o registro. */
+export async function notificarPorEmail(tipo: 'rac_aberta' | 'moc_enviada', id: string): Promise<{ ok: boolean; enviados: number }> {
+  const { data, error } = await supabase.functions.invoke('rac-sgi-notificacoes', {
+    body: { tipo, id, appUrl: window.location.origin }
+  });
+  if (error) {
+    console.warn('Aviso por e-mail não enviado:', error.message);
+    return { ok: false, enviados: 0 };
+  }
+  const resultado = ((data as { resultado?: { para: number; ok: boolean }[] })?.resultado || []);
+  const enviados = resultado.filter(r => r.ok).reduce((n, r) => n + r.para, 0);
+  return { ok: enviados > 0, enviados };
+}
+
+// ---------------- Lembrete dos planos de ação ----------------
+async function chamarLembrete<T>(simular: boolean): Promise<T> {
+  const { data, error } = await supabase.functions.invoke('rac-sgi-notificacoes', {
+    body: { tipo: 'lembrete_planos', simular, appUrl: window.location.origin }
+  });
+  if (error) {
+    console.error(error);
+    throw new Error(simular ? 'Não foi possível consultar as pendências. Nenhum lembrete foi enviado.' : 'O envio dos lembretes não foi confirmado. Alguns podem ter saído.');
+  }
+  return data as T;
+}
+
+/** Quem receberia o lembrete agora (não envia nada) */
+export const consultarLembretes = () => chamarLembrete<{ pessoas: { email: string; total: number }[]; semEmail: number }>(true);
+/** Envia um e-mail para cada responsável com ações em aberto */
+export const enviarLembretes = () => chamarLembrete<{ enviados: number; falhas: string[]; semEmail: number }>(false);
 
 // ---------------- Configuração de e-mail ----------------
 export async function fetchEmailConfig(): Promise<Partial<EmailConfig> | null> {
